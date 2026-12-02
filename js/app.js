@@ -3491,6 +3491,13 @@ const ACTIONS = {
     editActivity(id);
   },
   'move-stage': (id) => openStage(id),
+  'pipeline-owner': (id) => {
+    ui.pipelineFilters.owner = id;
+    ui.pipelineFilters.query = '';
+    ui.pipelineFilters.stage = '';
+    render();
+    saveNavigationLocation();
+  },
   'pipeline-view-kanban': () => {
     ui.pipelineView = 'kanban';
     render();
@@ -4660,7 +4667,11 @@ function exportPipelineCsv() {
   const cols = ['company', 'contact', 'email', 'phone', 'stage', 'value', 'probability', 'owner', 'nextAction', 'nextDate'];
   const rows = filterPipeline(ui.pipelineFilters);
   if (!rows.length) return toast('No hay filas para exportar con estos filtros.', 'error');
-  downloadCsv(`crm-personal-embudo-${todayISO()}.csv`, cols, rows);
+  const selected = ui.pipelineFilters.owner;
+  const label = selected === '__all__' ? 'consolidado' : selected === '__unassigned__' ? 'sin-asignar' :
+    state.team.find(t => t.id === selected)?.name || rows[0]?.owner || 'mi-embudo';
+  const slug = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+  downloadCsv(`crm-personal-embudo-${slug || 'ejecutivo'}-${todayISO()}.csv`, cols, rows);
 }
 
 function importJson(ev) {
@@ -5011,6 +5022,7 @@ async function start() {
       const nextUserId = s.user?.id || '';
       const userChanged = activeDataUserId !== nextUserId;
       if (userChanged) {
+        ui.pipelineFilters = { query: '', stage: '', owner: '' };
         pendingSavedNavigation = readNavigationLocation(nextUserId);
         navigationRestoreActive = Boolean(pendingSavedNavigation);
       }
