@@ -477,21 +477,88 @@ export function renderLeads(ui) {
 
 /* ---------------- Embudo comercial (Pipeline) ---------------- */
 
-export function filterPipeline({ query = '', stage = '', owner = '' }, pool) {
+const PIPELINE_ALL = '__all__';
+const PIPELINE_UNASSIGNED = '__unassigned__';
+
+function pipelineOwners() {
+  const ownId = session.user?.id || '';
+  if (!isAdmin()) return ownId ? [{ id: ownId, name: session.profile?.name || 'Mi embudo' }] : [];
+  const owners = new Map();
+  for (const t of state.team) {
+    if (t.id && t.active && ['super', 'admin', 'comercial'].includes(t.role)) owners.set(t.id, t.name || 'Ejecutivo');
+  }
+  for (const l of state.leads) {
+    if (l.ownerId && !owners.has(l.ownerId)) owners.set(l.ownerId, l.owner || 'Ejecutivo');
+  }
+  if (ownId && !owners.has(ownId)) owners.set(ownId, session.profile?.name || 'Mi embudo');
+  return [...owners].map(([id, name]) => ({ id, name })).sort((a,b) => a.name.localeCompare(b.name, 'es'));
+}
+
+function pipelineOwnerSelection(owner, owners = pipelineOwners()) {
+  const ownId = session.user?.id || '';
+  if (!isAdmin()) return ownId || PIPELINE_UNASSIGNED;
+  if (owner === PIPELINE_ALL || owner === PIPELINE_UNASSIGNED) return owner;
+  if (owners.some(o => o.id === owner)) return owner;
+  const legacy = owners.filter(o => o.name === owner);
+  if (legacy.length === 1) return legacy[0].id;
+  return owners.some(o => o.id === ownId) ? ownId : PIPELINE_ALL;
+}
+
+function pipelineOwnerMatches(lead, selected) {
+  return selected === PIPELINE_ALL ||
+    (selected === PIPELINE_UNASSIGNED ? !lead.ownerId : lead.ownerId === selected);
+}
+
+export function filterPipeline({ query = '', stage = '', owner = '' } = {}, pool) {
   const base = pool || state.leads.filter((l) => PIPELINE_STAGES.includes(l.stage));
+  const selected = pipelineOwnerSelection(owner);
   const q = query.trim().toLowerCase();
   return base.filter((l) => {
     const haystack = `${l.company} ${l.contact} ${l.email} ${l.industry} ${l.owner}`.toLowerCase();
-    return (!q || haystack.includes(q)) && (!stage || l.stage === stage) && (!owner || l.owner === owner);
+    return pipelineOwnerMatches(l, selected) && (!q || haystack.includes(q)) && (!stage || l.stage === stage);
   });
 }
 
-function renderPipelineKanban() {
+function renderPipelineOwners(ui) {
+  const owners = pipelineOwners();
+  const selected = pipelineOwnerSelection(ui.pipelineFilters.owner, owners);
+  ui.pipelineFilters.owner = selected;
+  const pool = state.leads.filter(l => PIPELINE_STAGES.includes(l.stage));
+  const count = id => pool.filter(l => pipelineOwnerMatches(l, id)).length;
+  const ownId = session.user?.id || '';
+  const options = isAdmin()
+    ? [{ id: PIPELINE_ALL, name: 'Consolidado' }, ...owners, ...(count(PIPELINE_UNASSIGNED) || selected === PIPELINE_UNASSIGNED ? [{ id: PIPELINE_UNASSIGNED, name: 'Sin asignar' }] : [])]
+    : owners;
+  const current = options.find(o => o.id === selected);
+  const rows = filterPipeline(ui.pipelineFilters);
+  const total = rows.reduce((sum, l) => sum + Number(l.value || 0), 0);
+  return `
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><h3>Embudo por ejecutivo</h3><span class="muted">${e(current?.name || 'Mi embudo')}</span></div>
+      <div class="card-body">
+        <div class="button-row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px" role="group" aria-label="Seleccionar embudo">
+          ${options.map(o => `<button type="button" class="small-btn ${o.id === selected ? 'active-view' : ''}" data-action="pipeline-owner" data-id="${e(o.id)}" aria-pressed="${o.id === selected}">${e(o.id === ownId ? 'Mi embudo · ' + o.name : o.name)} · ${count(o.id)}</button>`).join('')}
+        </div>
+        <div class="toolbar">
+          <input id="pipelineQuery" aria-label="Buscar prospectos" placeholder="Buscar empresa, contacto o email" value="${e(ui.pipelineFilters.query)}" />
+          <select id="pipelineStage" aria-label="Etapa">
+            <option value="">Todas las etapas</option>
+            ${PIPELINE_STAGES.map(s => `<option value="${e(s)}" ${ui.pipelineFilters.stage === s ? 'selected' : ''}>${e(s)}</option>`).join('')}
+          </select>
+          <button class="small-btn" data-action="export-pipeline-csv">Exportar a Excel</button>
+          <span class="toolbar-summary">${rows.length} prospectos · ${fmtMoney(total)}</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderPipelineKanban(ui) {
+  const rows = filterPipeline(ui.pipelineFilters);
   return `
     <div class="notice">En escritorio arrastra las tarjetas. En móvil usa <strong>Mover</strong> para cambiar de etapa.</div>
     <div class="kanban">
       ${PIPELINE_STAGES.map((stage) => {
-        const ls = state.leads.filter((l) => l.stage === stage);
+        const ls = rows.filter((l) => l.stage === stage);
         const sum = ls.reduce((s, l) => s + Number(l.value || 0), 0);
         return `<section class="kanban-col">
           <header class="kanban-head">
@@ -553,23 +620,8 @@ const sortableTh = (label, key, sort) => {
 function renderPipelineList(ui) {
   const sort = ui.pipelineSort || { key: 'company', dir: 'asc' };
   const rows = sortPipeline(filterPipeline(ui.pipelineFilters), sort);
-  const owners = ownerNames();
-  const total = rows.reduce((s, l) => s + Number(l.value || 0), 0);
 
   return `
-    <div class="toolbar">
-      <input id="pipelineQuery" placeholder="Buscar empresa, contacto o email" value="${e(ui.pipelineFilters.query)}" />
-      <select id="pipelineStage">
-        <option value="">Todas las etapas</option>
-        ${PIPELINE_STAGES.map((s) => `<option ${ui.pipelineFilters.stage === s ? 'selected' : ''}>${e(s)}</option>`).join('')}
-      </select>
-      <select id="pipelineOwner">
-        <option value="">Todos los responsables</option>
-        ${owners.map((o) => `<option ${ui.pipelineFilters.owner === o ? 'selected' : ''}>${e(o)}</option>`).join('')}
-      </select>
-      <button class="small-btn" data-action="export-pipeline-csv">Exportar a Excel</button>
-      <span class="toolbar-summary">${rows.length} · ${fmtMoney(total)}</span>
-    </div>
     ${
       rows.length
         ? `<div class="table-wrap"><table class="data-table">
@@ -612,7 +664,8 @@ export function renderPipeline(ui) {
         <button class="small-btn ${view === 'list' ? 'active-view' : ''}" data-action="pipeline-view-list">Vista lista</button>
       </div>
     </div>
-    ${view === 'list' ? renderPipelineList(ui) : renderPipelineKanban()}`;
+    ${renderPipelineOwners(ui)}
+    ${view === 'list' ? renderPipelineList(ui) : renderPipelineKanban(ui)}`;
 }
 
 /* ---------------- Implementación ---------------- */
