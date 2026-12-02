@@ -17,6 +17,8 @@ import {
 import {
   activitiesOf,
   canEditLeadLocally,
+  isChileCompraLead,
+  commercialLeads,
   canEditTemplate,
   contactsOf,
   findContact,
@@ -511,7 +513,7 @@ function pipelineOwnerMatches(lead, selected) {
 }
 
 export function filterPipeline({ query = '', stage = '', owner = '' } = {}, pool) {
-  const base = pool || [...state.leads, ...(state.sharedPipeline?.leads || [])].filter((l) => PIPELINE_STAGES.includes(l.stage));
+  const base = (pool || [...commercialLeads(), ...(state.sharedPipeline?.leads || [])]).filter(l => !isChileCompraLead(l) && PIPELINE_STAGES.includes(l.stage));
   const selected = pipelineOwnerSelection(owner);
   const q = query.trim().toLowerCase();
   return base.filter((l) => {
@@ -524,7 +526,7 @@ function renderPipelineOwners(ui) {
   const owners = pipelineOwners();
   const selected = pipelineOwnerSelection(ui.pipelineFilters.owner, owners);
   ui.pipelineFilters.owner = selected;
-  const pool = [...state.leads, ...(state.sharedPipeline?.leads || [])].filter(l => PIPELINE_STAGES.includes(l.stage));
+  const pool = [...commercialLeads(), ...(state.sharedPipeline?.leads || [])].filter(l => !isChileCompraLead(l) && PIPELINE_STAGES.includes(l.stage));
   const count = id => pool.filter(l => pipelineOwnerMatches(l, id)).length;
   const ownId = session.user?.id || '';
   const options = isAdmin()
@@ -538,6 +540,7 @@ function renderPipelineOwners(ui) {
     <div class="card" style="margin-bottom:16px">
       <div class="card-head"><h3>Embudo por ejecutivo</h3><span class="muted">${e(current?.name || 'Mi embudo')}${shared ? ' · Solo lectura' : ''}</span></div>
       <div class="card-body">
+        <p class="muted" style="margin:0 0 10px">Ventas comerciales · Licitaciones y Convenio Marco se gestionan en ChileCompra.</p>
         <div class="button-row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px" role="group" aria-label="Seleccionar embudo">
           ${options.map(o => `<button type="button" class="small-btn ${o.id === selected ? 'active-view' : ''}" data-action="pipeline-owner" data-id="${e(o.id)}" aria-pressed="${o.id === selected}">${e(o.id === ownId ? 'Mi embudo · ' + o.name : o.name)} · ${count(o.id)}</button>`).join('')}
         </div>
