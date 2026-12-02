@@ -2216,8 +2216,6 @@ function renderReady(record, contact) {
       <button class="hf-channel-btn" data-hf-action="open-channel" data-channel="email" ${canEmail ? '' : 'disabled'}>Correo con plantilla</button>
     </div>` : `<button class="primary-btn" data-hf-action="show-referral">Agregar contacto</button>`}
     ${record.nextRetryAt ? `<div class="hf-last-note">Reintento programado: ${e(fmtDateTime(record.nextRetryAt))}${record.notes ? `<br>${e(record.notes.split('\n').filter(line=>line.includes('Próxima gestión:')).at(-1)?.split('Próxima gestión: ')[1] || '')}` : ''}</div>` : ''}
-    ${canEmail ? '<button class="small-btn" data-hf-action="register-reply" data-channel="email">Registrar respuesta de correo</button>' : ''}
-    ${canWhatsApp ? '<button class="small-btn" data-hf-action="register-reply" data-channel="whatsapp">Registrar respuesta de WhatsApp</button>' : ''}
   </div>`;
 }
 
@@ -3110,12 +3108,6 @@ async function handleHyperFocusClick(ev) {
     focus.selectedContactId = btn.dataset.contact;
     focus.phoneSlot = preferredPhoneSlot(selectedContact());
     focus.phase = 'ready';
-    return renderSession();
-  }
-  if (action === 'register-reply') {
-    focus.selectedChannel=btn.dataset.channel;
-    focus.contactResult='contacted'; focus.commercialResult=''; focus.attemptStarted=true;
-    focus.phase='commercial-result';
     return renderSession();
   }
   if (action === 'open-channel') {
