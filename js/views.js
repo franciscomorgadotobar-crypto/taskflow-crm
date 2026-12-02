@@ -17,6 +17,7 @@ import {
 import {
   activitiesOf,
   canEditLeadLocally,
+  canEditTemplate,
   contactsOf,
   findContact,
   getDiscovery,
@@ -482,7 +483,7 @@ const PIPELINE_UNASSIGNED = '__unassigned__';
 
 function pipelineOwners() {
   const ownId = session.user?.id || '';
-  if (!isAdmin()) return ownId ? [{ id: ownId, name: session.profile?.name || 'Mi embudo' }] : [];
+  if (!isAdmin()) return ownId ? [{ id: ownId, name: session.profile?.name || 'Mi embudo' }, ...(state.sharedPipeline?.owners || [])] : [];
   const owners = new Map();
   for (const t of state.team) {
     if (t.id && t.active && ['super', 'admin', 'comercial'].includes(t.role)) owners.set(t.id, t.name || 'Ejecutivo');
@@ -496,7 +497,7 @@ function pipelineOwners() {
 
 function pipelineOwnerSelection(owner, owners = pipelineOwners()) {
   const ownId = session.user?.id || '';
-  if (!isAdmin()) return ownId || PIPELINE_UNASSIGNED;
+  if (!isAdmin()) return owners.some(o => o.id === owner) ? owner : ownId || PIPELINE_UNASSIGNED;
   if (owner === PIPELINE_ALL || owner === PIPELINE_UNASSIGNED) return owner;
   if (owners.some(o => o.id === owner)) return owner;
   const legacy = owners.filter(o => o.name === owner);
@@ -510,7 +511,7 @@ function pipelineOwnerMatches(lead, selected) {
 }
 
 export function filterPipeline({ query = '', stage = '', owner = '' } = {}, pool) {
-  const base = pool || state.leads.filter((l) => PIPELINE_STAGES.includes(l.stage));
+  const base = pool || [...state.leads, ...(state.sharedPipeline?.leads || [])].filter((l) => PIPELINE_STAGES.includes(l.stage));
   const selected = pipelineOwnerSelection(owner);
   const q = query.trim().toLowerCase();
   return base.filter((l) => {
@@ -523,18 +524,19 @@ function renderPipelineOwners(ui) {
   const owners = pipelineOwners();
   const selected = pipelineOwnerSelection(ui.pipelineFilters.owner, owners);
   ui.pipelineFilters.owner = selected;
-  const pool = state.leads.filter(l => PIPELINE_STAGES.includes(l.stage));
+  const pool = [...state.leads, ...(state.sharedPipeline?.leads || [])].filter(l => PIPELINE_STAGES.includes(l.stage));
   const count = id => pool.filter(l => pipelineOwnerMatches(l, id)).length;
   const ownId = session.user?.id || '';
   const options = isAdmin()
     ? [{ id: PIPELINE_ALL, name: 'Consolidado' }, ...owners, ...(count(PIPELINE_UNASSIGNED) || selected === PIPELINE_UNASSIGNED ? [{ id: PIPELINE_UNASSIGNED, name: 'Sin asignar' }] : [])]
     : owners;
   const current = options.find(o => o.id === selected);
+  const shared = !isAdmin() && selected !== ownId;
   const rows = filterPipeline(ui.pipelineFilters);
   const total = rows.reduce((sum, l) => sum + Number(l.value || 0), 0);
   return `
     <div class="card" style="margin-bottom:16px">
-      <div class="card-head"><h3>Embudo por ejecutivo</h3><span class="muted">${e(current?.name || 'Mi embudo')}</span></div>
+      <div class="card-head"><h3>Embudo por ejecutivo</h3><span class="muted">${e(current?.name || 'Mi embudo')}${shared ? ' · Solo lectura' : ''}</span></div>
       <div class="card-body">
         <div class="button-row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px" role="group" aria-label="Seleccionar embudo">
           ${options.map(o => `<button type="button" class="small-btn ${o.id === selected ? 'active-view' : ''}" data-action="pipeline-owner" data-id="${e(o.id)}" aria-pressed="${o.id === selected}">${e(o.id === ownId ? 'Mi embudo · ' + o.name : o.name)} · ${count(o.id)}</button>`).join('')}
@@ -545,7 +547,7 @@ function renderPipelineOwners(ui) {
             <option value="">Todas las etapas</option>
             ${PIPELINE_STAGES.map(s => `<option value="${e(s)}" ${ui.pipelineFilters.stage === s ? 'selected' : ''}>${e(s)}</option>`).join('')}
           </select>
-          <button class="small-btn" data-action="export-pipeline-csv">Exportar a Excel</button>
+          ${shared ? '' : '<button class="small-btn" data-action="export-pipeline-csv">Exportar a Excel</button>'}
           <span class="toolbar-summary">${rows.length} prospectos · ${fmtMoney(total)}</span>
         </div>
       </div>
@@ -655,6 +657,16 @@ function renderPipelineList(ui) {
     }`;
 }
 
+function renderSharedPipeline(ui) {
+  const rows = sortPipeline(filterPipeline(ui.pipelineFilters), ui.pipelineSort);
+  const notice = '<div class="notice">Embudo compartido de solo lectura. Puedes consultar las etapas y valores, sin modificar oportunidades ni acceder a fichas privadas.</div>';
+  if (ui.pipelineView === 'list') return notice + (rows.length ? `<div class="table-wrap"><table class="data-table"><thead><tr>${sortableTh('Empresa','company',ui.pipelineSort)}${sortableTh('Etapa','stage',ui.pipelineSort)}${sortableTh('Valor','value',ui.pipelineSort)}${sortableTh('Gestión pendiente','nextDate',ui.pipelineSort)}</tr></thead><tbody>${rows.map(l => `<tr><td>${e(l.company)}<div class="muted">${e(l.industry || '')}</div></td><td>${stageBadge(l.stage)}</td><td>${fmtMoney(l.value)}</td><td>${e(l.nextAction || '—')}<div class="muted">${e(fmtDate(l.nextDate))}</div></td></tr>`).join('')}</tbody></table></div>` : empty('Sin prospectos','No hay oportunidades visibles con estos filtros.'));
+  return notice + `<div class="kanban">${PIPELINE_STAGES.map(stage => {
+    const ls = rows.filter(l => l.stage === stage);
+    return `<section class="kanban-col"><header class="kanban-head"><span>${e(stage)}</span><span class="kanban-count">${ls.length}</span></header><div class="kanban-sum">${fmtMoney(ls.reduce((sum,l)=>sum+Number(l.value||0),0))}</div><div class="kanban-list">${ls.map(l=>`<article class="deal-card" draggable="false"><div class="deal-company">${e(l.company)}</div><div class="meta">${e(l.industry || l.owner || '')}</div><div class="money">${fmtMoney(l.value)}</div><div class="meta">${e(l.nextAction || 'Sin tarea agendada')}</div><span class="muted">Solo lectura</span></article>`).join('')}</div></section>`;
+  }).join('')}</div>`;
+}
+
 export function renderPipeline(ui) {
   const view = ui.pipelineView || 'kanban';
   return `
@@ -665,7 +677,7 @@ export function renderPipeline(ui) {
       </div>
     </div>
     ${renderPipelineOwners(ui)}
-    ${view === 'list' ? renderPipelineList(ui) : renderPipelineKanban(ui)}`;
+    ${!isAdmin() && ui.pipelineFilters.owner !== session.user?.id ? renderSharedPipeline(ui) : view === 'list' ? renderPipelineList(ui) : renderPipelineKanban(ui)}`;
 }
 
 /* ---------------- Implementación ---------------- */
@@ -782,7 +794,7 @@ export function templatePreviewHtml({ channel, subject, body }, leadId) {
 export function renderTemplates(ui) {
   const leadId = ui.templateLead;
   const channelFilter = ui.templateChannel || '';
-  const rows = state.templates.filter((t) => !channelFilter || t.channel === channelFilter || t.channel === 'both');
+  const rows = state.templates.filter((t) => !channelFilter || t.channel === channelFilter || t.channel === 'both').sort((a,b) => Number(Boolean(a.ownerId)) - Number(Boolean(b.ownerId)) || a.name.localeCompare(b.name, 'es'));
   const previewName = leadId ? getLead(leadId)?.company : 'ejemplo genérico';
 
   return `
@@ -794,13 +806,14 @@ export function renderTemplates(ui) {
         </div>
         <div class="template-head-actions">
           ${isSuper() ? '<button class="ghost-btn" data-action="template-packages">Cargar paquete</button>' : ''}
-          <button class="primary-btn" data-action="new-template">+ Nueva plantilla</button>
+          ${!isReadOnly() ? '<button class="primary-btn" data-action="new-template" data-personal="true">+ Personal</button>' : ''}
+           ${isAdmin() ? '<button class="ghost-btn" data-action="new-template">+ Corporativa</button>' : ''}
         </div>
       </div>
       <div class="card-body">
         <div class="notice">
           <strong>Cómo funciona:</strong> aquí preparas mensajes reutilizables con variables como <code>{{empresa}}</code> o <code>{{nombre}}</code>.
-          Las variables se completan al usar la plantilla desde la ficha de una empresa. <strong>Esta pantalla no envía mensajes.</strong>
+          Las variables se completan al usar la plantilla desde la ficha de una empresa. <strong>Esta pantalla no envía mensajes.</strong> Las corporativas son compartidas; las personales son privadas de tu cuenta.
         </div>
 
         <div class="toolbar template-toolbar">
@@ -821,10 +834,10 @@ export function renderTemplates(ui) {
             ? `<div class="template-list">
                 ${rows
                   .map(
-                    (t) => `<details class="template-item" data-id="${t.id}" ${ui.templateOpen === t.id ? 'open' : ''}>
+                    (t, index) => `${index === 0 || Boolean(rows[index-1].ownerId) !== Boolean(t.ownerId) ? `<h4 style="margin:12px 0 4px">${t.ownerId ? 'Mis plantillas personales' : 'Plantillas corporativas'}</h4>` : ''}<details class="template-item" data-id="${t.id}" ${ui.templateOpen === t.id ? 'open' : ''}>
                       <summary>
                         <span class="template-title">${e(t.name || 'Sin nombre')}</span>
-                        <span class="badge">${e(channelLabel(t.channel))}</span>
+                        <span class="badge">${e(channelLabel(t.channel))}</span><span class="muted">${t.ownerId ? 'Personal' : 'Corporativa'}${canEditTemplate(t) ? '' : ' · Solo lectura'}</span>
                         <span class="template-peek">${e((t.body || '').replace(/\s+/g, ' ').slice(0, 70))}…</span>
                         <span class="unsaved-flag">Sin guardar</span>
                       </summary>
@@ -832,22 +845,22 @@ export function renderTemplates(ui) {
                       <div class="template-editor">
                         <div class="template-fields">
                           <label>Nombre
-                            <input class="template-name" data-template-name="${t.id}" value="${e(t.name)}" placeholder="Ej. Presentación general" />
+                            <input class="template-name" data-template-name="${t.id}" value="${e(t.name)}" placeholder="Ej. Presentación general" ${canEditTemplate(t) ? '' : 'readonly'} />
                           </label>
                           <label>Canal
-                            <select class="template-channel" data-template-channel="${t.id}">
+                            <select class="template-channel" data-template-channel="${t.id}" ${canEditTemplate(t) ? '' : 'disabled'}>
                               ${TEMPLATE_CHANNELS.map((c) => `<option value="${c.id}" ${t.channel === c.id ? 'selected' : ''}>${e(c.label)}</option>`).join('')}
                             </select>
                           </label>
                           <label class="span-2 template-subject-field" ${t.channel === 'whatsapp' ? 'hidden' : ''}>Asunto del correo
-                            <input class="template-subject" data-template-subject="${t.id}" value="${e(t.subject)}" placeholder="Asunto que verá el destinatario" />
+                            <input class="template-subject" data-template-subject="${t.id}" value="${e(t.subject)}" placeholder="Asunto que verá el destinatario" ${canEditTemplate(t) ? '' : 'readonly'} />
                           </label>
                           <label class="span-2">Mensaje
-                            <textarea data-template-body="${t.id}" rows="9">${e(t.body)}</textarea>
+                            <textarea data-template-body="${t.id}" rows="9" ${canEditTemplate(t) ? '' : 'readonly'}>${e(t.body)}</textarea>
                           </label>
                         </div>
 
-                        <div class="var-chips">
+                        <div class="var-chips" ${canEditTemplate(t) ? '' : 'hidden'}>
                           <span class="muted">Insertar variable:</span>
                           ${TEMPLATE_VARIABLES.map(
                             (v) => `<button type="button" class="var-chip" data-action="insert-var" data-id="${t.id}" data-var="${e(v)}">${e(v)}</button>`
@@ -875,9 +888,10 @@ export function renderTemplates(ui) {
                         </div>
 
                         <div class="template-actions">
-                          <button class="small-btn danger" data-action="delete-template" data-id="${t.id}">Eliminar</button>
+                          ${canEditTemplate(t) ? `<button class="small-btn danger" data-action="delete-template" data-id="${t.id}">Eliminar</button>` : ''}
                           <button class="small-btn" data-action="copy-template" data-id="${t.id}">Copiar mensaje</button>
-                          <button class="primary-btn" data-action="save-template" data-id="${t.id}">Guardar plantilla</button>
+                          ${canEditTemplate(t) ? `<button class="primary-btn" data-action="save-template" data-id="${t.id}">Guardar plantilla</button>` : ''}
+                           ${!t.ownerId && !isReadOnly() ? `<button class="small-btn" data-action="duplicate-personal-template" data-id="${t.id}">Duplicar como personal</button>` : ''}
                         </div>
                       </div>
                     </details>`
