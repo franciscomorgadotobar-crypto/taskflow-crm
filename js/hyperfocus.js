@@ -2057,7 +2057,7 @@ async function saveNote() {
   try {
     focus.noteDraft = '';
     if (box) box.value = '';
-    await saveAttemptAndPatch({ notes: mergeNotes(record, text) }, `Observación: ${text}`);
+    await updateRecord(record, { notes: mergeNotes(record, text) });
     renderSession();
     toast('Observación guardada.');
   } catch (err) {
@@ -2215,7 +2215,9 @@ function renderReady(record, contact) {
       <button class="hf-channel-btn" data-hf-action="open-channel" data-channel="whatsapp" ${canWhatsApp ? '' : 'disabled'}>WhatsApp</button>
       <button class="hf-channel-btn" data-hf-action="open-channel" data-channel="email" ${canEmail ? '' : 'disabled'}>Correo con plantilla</button>
     </div>` : `<button class="primary-btn" data-hf-action="show-referral">Agregar contacto</button>`}
-    ${record.nextRetryAt ? `<div class="hf-last-note">Reintento programado: ${e(fmtDateTime(record.nextRetryAt))}</div>` : ''}
+    ${record.nextRetryAt ? `<div class="hf-last-note">Reintento programado: ${e(fmtDateTime(record.nextRetryAt))}${record.notes ? `<br>${e(record.notes.split('\n').filter(line=>line.includes('Próxima gestión:')).at(-1)?.split('Próxima gestión: ')[1] || '')}` : ''}</div>` : ''}
+    ${canEmail ? '<button class="small-btn" data-hf-action="register-reply" data-channel="email">Registrar respuesta de correo</button>' : ''}
+    ${canWhatsApp ? '<button class="small-btn" data-hf-action="register-reply" data-channel="whatsapp">Registrar respuesta de WhatsApp</button>' : ''}
   </div>`;
 }
 
@@ -2455,30 +2457,26 @@ async function confirmMessage(mode) {
     }
     d.priorSaved=true;
   }
-  if (!d.sentSaved) {
-    focus.selectedChannel=d.channel;
-    focus.contactResult='message_sent';
-    focus.commercialResult='';
-    focus.attemptStarted=true;
-    const summary = d.channel==='email' ? 'Correo enviado · Asunto: '+fillFocusTemplate(d.subject) : 'WhatsApp enviado';
+  focus.selectedChannel=d.channel;
+  focus.contactResult='message_sent';
+  focus.commercialResult='';
+  focus.attemptStarted=true;
+  const summary = d.channel==='email' ? 'Correo enviado · Asunto: '+fillFocusTemplate(d.subject) : 'WhatsApp enviado';
+  if (mode==='continue') {
     await recordAttemptOnly(summary);
-    d.sentSaved=true;
     focus.contactResult='';
     focus.commercialResult='';
     focus.attemptStarted=false;
-  }
-  if (mode==='continue') {
     focus.messageDraft=null;
     focus.phase='ready';
     renderSession();
     return toast('Envío registrado. Puedes seguir gestionando esta empresa.');
   }
-  const note=d.nextType+' · '+d.nextAction.trim();
-  // El envío se registró por separado; programar no se cuenta como otro contacto.
+  // El envío confirmado y su seguimiento se guardan juntos, sin una segunda interacción vacía.
   if (mode==='convert') {
-    return finalizeConversion({stage:'Contactado',nextType:d.nextType,nextAction:d.nextAction.trim(),nextDate:d.date.slice(0,10),detail:'Seguimiento programado tras envío confirmado: '+note});
+    return finalizeConversion({stage:'Contactado',nextType:d.nextType,nextAction:d.nextAction.trim(),nextDate:d.date.slice(0,10),detail:summary+' · Seguimiento: '+d.nextType+' · '+d.nextAction.trim()});
   }
-  return finalizeRetry({when:d.date,note,nextType:d.nextType,convert:false});
+  return finalizeRetry({when:d.date,note:d.nextAction.trim(),nextType:d.nextType,convert:false,detailPrefix:summary});
 }
 
 function renderRetry(record, contact) {
@@ -2727,6 +2725,7 @@ async function saveAttemptAndPatch(patch, detail, crmConversion = null) {
   statTransition(record.campaignId, oldStatus, nextPatch.status || oldStatus, { touched: firstTouch });
   focus.attemptStarted = false;
   focus.noteDraft = '';
+  if (byId('hfRecordNote')) byId('hfRecordNote').value = '';
 }
 
 async function recordAttemptOnly(detail, { invalidatePhone = false } = {}) {
@@ -2899,7 +2898,7 @@ async function finalizeConversion({ stage = 'Contactado', nextType = '', nextAct
   }
 }
 
-async function finalizeRetry({ when, note = '', nextType = 'Llamada', convert = false } = {}) {
+async function finalizeRetry({ when, note = '', nextType = 'Llamada', convert = false, detailPrefix = '' } = {}) {
   const record = focus.record;
   if (!record) return;
   if (!when || !Number.isFinite(new Date(when).getTime()) || new Date(when).getTime() <= Date.now()) return toast('Elige una fecha y hora futura para reintentar.', 'error');
@@ -2920,7 +2919,7 @@ async function finalizeRetry({ when, note = '', nextType = 'Llamada', convert = 
       notes: mergeNotes(record, `Próxima gestión: ${nextType} · ${note || 'Retomar contacto'} · ${when}`),
       convertedLeadId: crm?.leadId || record.convertedLeadId || null,
       existingLeadId: crm?.leadId || record.existingLeadId || null
-    }, `Reintento programado para ${when} · ${nextType}${note ? ` · ${note}` : ''}.`, crm);
+    }, `${detailPrefix ? detailPrefix + ' · ' : ''}Reintento programado para ${when} · ${nextType}${note ? ` · ${note}` : ''}.`, crm);
 
     await advanceAfterFinal('Reintento programado.');
   } catch (err) {
@@ -3064,6 +3063,9 @@ async function handleHyperFocusClick(ev) {
   const btn = ev.target.closest?.('[data-hf-action]');
   if (!btn) return;
   const action = btn.dataset.hfAction;
+  if (focus.phase === 'message-compose' && ['open-disposition','skip-record','show-referral','pause-session','close-session'].includes(action)) {
+    return toast('Vuelve desde el mensaje o confirma su envío antes de continuar.', 'error');
+  }
 
   if (action === 'new-campaign') return openImportDialog();
   if (action === 'new-crm-campaign') return openCrmCampaignDialog();
@@ -3102,9 +3104,18 @@ async function handleHyperFocusClick(ev) {
     }
   }
   if (action === 'select-contact') {
+    if (focus.phase === 'message-compose') return toast('Vuelve desde el mensaje antes de cambiar de contacto.', 'error');
+    if (focus.contactResult || focus.commercialResult) await recordAttemptOnly(COMMERCIAL_RESULTS[focus.commercialResult] || CONTACT_RESULTS[focus.contactResult] || 'Gestión previa', {invalidatePhone:focus.contactResult==='wrong_number'});
+    focus.contactResult=''; focus.commercialResult=''; focus.attemptStarted=false;
     focus.selectedContactId = btn.dataset.contact;
     focus.phoneSlot = preferredPhoneSlot(selectedContact());
     focus.phase = 'ready';
+    return renderSession();
+  }
+  if (action === 'register-reply') {
+    focus.selectedChannel=btn.dataset.channel;
+    focus.contactResult='contacted'; focus.commercialResult=''; focus.attemptStarted=true;
+    focus.phase='commercial-result';
     return renderSession();
   }
   if (action === 'open-channel') {
@@ -3120,6 +3131,7 @@ async function handleHyperFocusClick(ev) {
     return renderSession();
   }
   if (action === 'back-contact-result') {
+    focus.commercialResult = '';
     focus.phase = 'contact-result';
     return renderSession();
   }
@@ -3132,6 +3144,7 @@ async function handleHyperFocusClick(ev) {
     return renderSession();
   }
   if (action === 'contact-result') {
+    focus.commercialResult = '';
     focus.contactResult = btn.dataset.result;
     if (focus.contactResult === 'contacted') focus.phase = 'commercial-result';
     else focus.phase = 'failed-route';
@@ -3452,7 +3465,14 @@ export function initUI() {
       }
     }
     if (ev.target?.id === 'hfRecordNote') focus.noteDraft = ev.target.value;
-    if (focus.phase === 'message-compose' && /^hfMessage/.test(ev.target?.id || '')) { syncMessageDraft(); updateMessagePreview(); }
+    if (focus.phase === 'message-compose' && /^hfMessage/.test(ev.target?.id || '')) {
+      const d = focus.messageDraft;
+      if (d?.opened && ['hfMessageSubject','hfMessageBody'].includes(ev.target.id)) {
+        d.opened = false;
+        qa('[data-hf-action="confirm-message"]', byId('hfSessionBody')).forEach(btn => btn.disabled = true);
+      }
+      syncMessageDraft(); updateMessagePreview();
+    }
     if (ev.target?.id === 'hfCompanyNameInput') focus.companyDraft = ev.target.value;
   });
   document.addEventListener('change', ev => {
@@ -3499,6 +3519,7 @@ export function initUI() {
     // Tampoco debe liberar el claim mientras otra escritura sigue en curso.
     ev.preventDefault();
     if (focus.busy) return;
+    if (focus.phase === 'message-compose') return toast('Vuelve desde el mensaje o confirma su envío antes de cerrar.', 'error');
     focus.busy = true;
     try {
       if (await releaseCurrentClaim()) byId('hfSessionDialog')?.close();
