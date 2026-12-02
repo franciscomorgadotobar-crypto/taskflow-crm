@@ -27,6 +27,7 @@ import {
   addTemplate,
   clearLocal,
   canEditLeadLocally,
+  canEditTemplate,
   contactsOf,
   deleteActivity,
   deleteAllVisibleLeads,
@@ -1405,7 +1406,7 @@ function openDetail(id) {
 
 function bindKanbanDrag() {
   let draggedId = null;
-  $$('.deal-card').forEach((card) => {
+  $('.deal-card[draggable="true"]').forEach((card) => {
     card.addEventListener('dragstart', (ev) => {
       draggedId = card.dataset.id;
       ev.dataTransfer.effectAllowed = 'move';
@@ -1413,7 +1414,7 @@ function bindKanbanDrag() {
     });
     card.addEventListener('dragend', () => card.classList.remove('dragging'));
   });
-  $$('.kanban-list').forEach((list) => {
+  $('.kanban-list[data-stage]').forEach((list) => {
     list.addEventListener('dragover', (ev) => {
       ev.preventDefault();
       list.classList.add('drop-target');
@@ -1505,6 +1506,7 @@ function onTemplateEdit(id, el) {
 
 let lastTemplateField = null;
 function insertVariable(id, variable) {
+  if (!canEditTemplate(state.templates.find(t => t.id === id))) return;
   const item = document.querySelector(`.template-item[data-id="${id}"]`);
   const field =
     lastTemplateField && item?.contains(lastTemplateField) ? lastTemplateField : item?.querySelector(`[data-template-body="${id}"]`);
@@ -1556,10 +1558,12 @@ async function installTemplatePackages(packageIds = []) {
   return { created, skipped };
 }
 
-function openTemplateCreate() {
+function openTemplateCreate(personal = false) {
   if (isReadOnly()) return toast('Tu perfil es de solo lectura.', 'error');
   const form = $('templateCreateForm');
   form.reset();
+  form.dataset.personal = personal || !isAdmin() ? 'true' : 'false';
+  form.querySelector('h2').textContent = form.dataset.personal === 'true' ? 'Nueva plantilla personal' : 'Nueva plantilla corporativa';
   $('templateCreateChannel').innerHTML = TEMPLATE_CHANNELS
     .map((channel) => `<option value="${channel.id}">${escapeHtml(channel.label)}</option>`)
     .join('');
@@ -1587,6 +1591,7 @@ async function submitTemplateCreate(ev) {
   try {
     const record = await addTemplate({
       name,
+      personal: $('templateCreateForm').dataset.personal === 'true' || !isAdmin(),
       channel: $('templateCreateChannel').value || starter?.channel || 'both',
       subject: starter?.subject || '',
       body: starter?.body || ''
@@ -3491,12 +3496,13 @@ const ACTIONS = {
     editActivity(id);
   },
   'move-stage': (id) => openStage(id),
-  'pipeline-owner': (id) => {
+  'pipeline-owner': async (id) => {
     ui.pipelineFilters.owner = id;
     ui.pipelineFilters.query = '';
     ui.pipelineFilters.stage = '';
     render();
     saveNavigationLocation();
+    if (!isAdmin() && id !== session.user?.id) await hydrate();
   },
   'pipeline-view-kanban': () => {
     ui.pipelineView = 'kanban';
@@ -3506,7 +3512,10 @@ const ACTIONS = {
     ui.pipelineView = 'list';
     render();
   },
-  'export-pipeline-csv': () => exportPipelineCsv(),
+  'export-pipeline-csv': () => {
+    if (!isAdmin() && ui.pipelineFilters.owner !== session.user?.id) return toast('El embudo compartido es solo de consulta.', 'error');
+    exportPipelineCsv();
+  },
   'tasks-tab': (id, btn) => {
     ui.taskTab = btn.dataset.tab;
     render();
@@ -3586,10 +3595,17 @@ const ACTIONS = {
       toast('Oportunidad eliminada.');
     }
   },
-  'new-template': () => openTemplateCreate(),
+  'new-template': (_id, btn) => openTemplateCreate(btn?.dataset.personal === 'true'),
+  'duplicate-personal-template': async (id) => {
+    if (isReadOnly()) return;
+    const t = state.templates.find(x => x.id === id);
+    if (!t || t.ownerId) return;
+    const record = await addTemplate({ name: t.name + ' (personal)', channel: t.channel, subject: t.subject, body: t.body, personal: true });
+    if (record) { ui.templateOpen = record.id; render(); toast('Plantilla personal creada.'); }
+  },
   'template-packages': () => openTemplatePackDialog(),
   'save-template': async (id) => {
-    if (isReadOnly()) return toast('Tu perfil es de solo lectura.', 'error');
+    if (!canEditTemplate(state.templates.find(t => t.id === id))) return toast('Esta plantilla es de solo lectura.', 'error');
     const draft = templateDraft(id);
     if (!draft) return;
     if (!draft.name.trim()) return toast('El nombre de la plantilla es obligatorio.', 'error');
@@ -3602,9 +3618,8 @@ const ACTIONS = {
     if (saved) toast('Plantilla guardada.');
   },
   'delete-template': async (id) => {
-    if (isReadOnly()) return toast('Tu perfil es de solo lectura.', 'error');
+    if (!canEditTemplate(state.templates.find(t => t.id === id))) return toast('Esta plantilla es de solo lectura.', 'error');
     if (!confirm('¿Eliminar esta plantilla?')) return;
-    if (state.templates.length <= 1) return toast('Debe quedar al menos una plantilla.', 'error');
     if (await deleteTemplate(id)) toast('Plantilla eliminada.');
   },
   'insert-var': (id, btn) => insertVariable(id, btn.dataset.var),
