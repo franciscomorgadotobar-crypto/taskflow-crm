@@ -2295,7 +2295,7 @@ function renderConvert(record, contact) {
     <h3>Guardar como prospecto</h3>
     <p>La empresa recién ahora entrará al CRM. Los datos de esta base quedarán asociados al origen Híper Foco.</p>
     <label>Próximo paso
-      <select id="hfConvertNextType"><option value="">Sin tarea por ahora</option><option>Llamada</option><option>WhatsApp</option><option>Correo</option></select>
+      <select id="hfConvertNextType"><option value="">Sin tarea por ahora</option><option>Llamada</option><option>WhatsApp</option><option>Correo</option><option>Reunión</option><option>Otra</option></select>
     </label>
     <label>Nota de seguimiento<input id="hfConvertNote" placeholder="Ej. Enviar demo y validar cantidad de técnicos" /></label>
     <label>Fecha<input id="hfConvertDate" type="date" /></label>
@@ -3209,6 +3209,7 @@ async function handleHyperFocusClick(ev) {
     const nextType = byId('hfConvertNextType')?.value || '';
     const nextAction = byId('hfConvertNote')?.value.trim() || '';
     const nextDate = byId('hfConvertDate')?.value || '';
+    if ((nextType || nextAction || nextDate) && (!nextType || !nextAction || !nextDate || nextDate < todayISO())) return toast('Completa el tipo, objetivo y fecha de la próxima acción, o déjalos vacíos si no corresponde.', 'error');
     return finalizeConversion({ stage: 'Contactado', nextType, nextAction, nextDate, detail: 'Interesado. Guardado como prospecto desde Híper Foco.' });
   }
   if (action === 'save-retry') {
@@ -3218,8 +3219,9 @@ async function handleHyperFocusClick(ev) {
   }
   if (action === 'save-meeting') {
     const date = byId('hfMeetingDate')?.value || '';
+    if (!date || date < todayISO()) return toast('Selecciona una fecha válida para la reunión.', 'error');
     const note = byId('hfMeetingNote')?.value.trim() || 'Reunión / demo agendada';
-    return finalizeConversion({ stage: 'Reunión / Demo', nextType: 'Llamada', nextAction: note, nextDate: date, detail: `Reunión agendada${date ? ` para ${date}` : ''}.` });
+    return finalizeConversion({ stage: 'Reunión / Demo', nextType: 'Reunión', nextAction: note, nextDate: date, detail: `Reunión agendada${date ? ` para ${date}` : ''}.` });
   }
   if (action === 'discard-record') return finalizeDiscard();
   if (action === 'remarketing-record') {
@@ -3481,7 +3483,7 @@ export function initUI() {
       syncMessageDraft();
       const d=focus.messageDraft;
       const t=messageTemplates(d.channel).find(x=>x.id===ev.target.value);
-      if (t) { d.templateId=t.id; d.subject=t.subject || 'Información — {{empresa}}'; d.body=t.body || ''; d.opened=false; }
+      if (t) { d.templateId=t.id; d.subject=t.subject || 'Información — {{empresa}}'; d.body=t.body || ''; d.name=t.name+' (personal)'; d.opened=false; }
       else d.templateId='';
       renderSession();
     } else if (/^hfMessage/.test(ev.target?.id || '')) syncMessageDraft();
