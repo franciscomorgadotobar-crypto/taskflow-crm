@@ -23,6 +23,7 @@ export let state = emptyData();
 export function emptyData() {
   return {
     leads: [],
+    sharedPipeline: { owners: [], leads: [] },
     discoveries: {},
     activities: [],
     templates: [],
@@ -35,7 +36,7 @@ export function emptyData() {
 export function persist({ silent = false } = {}) {
   state.meta.updatedAt = nowISO();
   try {
-    localStorage.setItem(CFG.storageKey, JSON.stringify(state));
+    localStorage.setItem(CFG.storageKey, JSON.stringify({ ...state, sharedPipeline: undefined }));
   } catch {
     /* cache best-effort, no es la fuente de verdad */
   }
@@ -172,7 +173,7 @@ const toDbActivity = (a) => ({
   system: Boolean(a.system)
 });
 
-const fromDbTemplate = (r) => ({ id: r.id, name: r.name, channel: r.channel, subject: r.subject || '', body: r.body || '' });
+const fromDbTemplate = (r) => ({ id: r.id, name: r.name, channel: r.channel, subject: r.subject || '', body: r.body || '', ownerId: r.owner_id || '' });
 const toDbTemplate = (t) => ({ name: t.name || '', channel: t.channel || 'both', subject: t.subject || '', body: t.body || '' });
 
 const fromDbProfile = (r) => ({
@@ -205,12 +206,13 @@ function scheduleHydrate() {
 
 export async function hydrate() {
   const generation = ++hydrateGeneration;
-  const [leadsR, discR, actR, tplR, teamR] = await Promise.all([
+  const [leadsR, discR, actR, tplR, teamR, sharedR] = await Promise.all([
     supabase.from('leads').select('*').order('updated_at', { ascending: false }),
     supabase.from('discoveries').select('*'),
     supabase.from('activities').select('*').order('date', { ascending: false }),
     supabase.from('templates').select('*').order('name'),
-    supabase.from('profiles').select('*').order('name')
+    supabase.from('profiles').select('*').order('name'),
+    session.profile?.role === 'comercial' ? supabase.rpc('read_shared_pipeline') : Promise.resolve({ data: { owners: [], leads: [] }, error: null })
   ]);
   [leadsR, discR, actR, tplR, teamR].forEach((r) => r.error && console.error(r.error));
   if (generation !== hydrateGeneration) return;
@@ -225,6 +227,8 @@ export async function hydrate() {
   // Publicamos el snapshot en un solo tramo, después de cualquier await adicional.
   // Así una hidratación antigua nunca deja estado parcial mientras llega otra más nueva.
   if (!leadsR.error) state.leads = (leadsR.data || []).map(fromDbLead);
+  state.sharedPipeline = !sharedR.error && sharedR.data ? sharedR.data : { owners: [], leads: [] };
+  if (sharedR.error) console.error('No se pudo cargar el embudo compartido', sharedR.error);
   if (!discR.error) state.discoveries = Object.fromEntries((discR.data || []).map((r) => [r.lead_id, fromDbDiscovery(r)]));
   if (!actR.error) state.activities = (actR.data || []).map(fromDbActivity);
   if (nextTemplates) state.templates = nextTemplates;
@@ -930,9 +934,15 @@ export async function completeTaskAtomic(leadId, { type, date, result, nextType 
 
 /* ---------- Plantillas ---------- */
 
+export function canEditTemplate(template) {
+  if (!template) return false;
+  const role = session.profile?.role;
+  return template.ownerId ? ['super','admin','comercial'].includes(role) && template.ownerId === session.user?.id : ['super','admin'].includes(role);
+}
+
 export async function saveTemplate(id, patch) {
   const t = state.templates.find((x) => x.id === id);
-  if (!t) return null;
+  if (!canEditTemplate(t)) return null;
   const before = structuredClone(t);
   Object.assign(t, patch);
   persist();
@@ -952,11 +962,12 @@ export async function addTemplate(initial = 'both') {
     name: seed.name || 'Nueva plantilla',
     channel: seed.channel || 'both',
     subject: seed.subject || '',
-    body: seed.body || ''
+    body: seed.body || '',
+    ownerId: session.profile?.role === 'comercial' || seed.personal === true ? session.user?.id || '' : ''
   };
   state.templates.push(record);
   persist();
-  const { data, error: insertError } = await supabase.from('templates').insert({ id: record.id, ...toDbTemplate(record) }).select('id');
+  const { data, error: insertError } = await supabase.from('templates').insert({ id: record.id, ...toDbTemplate(record), owner_id: record.ownerId || null }).select('id');
   const error = insertError || (!data?.length ? new Error('El servidor no confirmó la nueva plantilla.') : null);
   if (!error) return record;
   state.templates = state.templates.filter((t) => t.id !== record.id);
@@ -966,7 +977,7 @@ export async function addTemplate(initial = 'both') {
 }
 
 export async function deleteTemplate(id) {
-  if (state.templates.length <= 1) return false;
+  if (!canEditTemplate(state.templates.find(t => t.id === id))) return false;
   const index = state.templates.findIndex((t) => t.id === id);
   const before = index >= 0 ? state.templates[index] : null;
   state.templates = state.templates.filter((t) => t.id !== id);
