@@ -1060,12 +1060,15 @@ export async function updateUser(id, patch) {
 
 /* ---------- Métricas ---------- */
 
-export const openLeads = () => state.leads.filter((l) => !CLOSED_STAGES.includes(l.stage));
+export const isChileCompraLead = (lead) => /^(chile\s*compra|mercado\s*p[uú]blico)(?:\b|\s|·)/i.test(String(lead?.source || '').trim());
+export const commercialLeads = () => state.leads.filter(l => !isChileCompraLead(l));
+
+export const openLeads = () => commercialLeads().filter((l) => !CLOSED_STAGES.includes(l.stage));
 
 export function metrics() {
   const open = openLeads();
-  const won = state.leads.filter((l) => l.stage === 'Ganado');
-  const lost = state.leads.filter((l) => l.stage === 'Perdido');
+  const won = commercialLeads().filter((l) => l.stage === 'Ganado');
+  const lost = commercialLeads().filter((l) => l.stage === 'Perdido');
   const closed = won.length + lost.length;
 
   const pipelineValue = open.reduce((s, l) => s + Number(l.value || 0), 0);
@@ -1093,7 +1096,7 @@ export function metrics() {
     overdue,
     stale,
     avgCycleDays: cycles.length ? Math.round(cycles.reduce((a, b) => a + b, 0) / cycles.length) : 0,
-    stageCounts: STAGES.map((s) => ({ stage: s, count: state.leads.filter((l) => l.stage === s).length })),
+    stageCounts: STAGES.map((s) => ({ stage: s, count: commercialLeads().filter((l) => l.stage === s).length })),
     lossReasons: Object.entries(
       lost.reduce((acc, l) => {
         const key = l.lossReason || 'Sin motivo registrado';
@@ -1109,13 +1112,13 @@ export function groupLeads(dimension) {
   const limit = addDaysISO(today, 1);
 
   if (dimension === 'stage') {
-    return STAGES.map((s) => ({ label: s, value: state.leads.filter((l) => l.stage === s).length }));
+    return STAGES.map((s) => ({ label: s, value: commercialLeads().filter((l) => l.stage === s).length }));
   }
 
   if (dimension === 'taskState') {
     const order = ['Vencidas', 'Vencen hoy o mañana', 'Agendadas', 'Sin tarea'];
     const counts = Object.fromEntries(order.map((k) => [k, 0]));
-    state.leads.forEach((lead) => {
+    commercialLeads().forEach((lead) => {
       const task = taskOf(lead);
       if (!task) counts['Sin tarea'] += 1;
       else if (!task.date || task.date < today) counts['Vencidas'] += 1;
@@ -1127,7 +1130,7 @@ export function groupLeads(dimension) {
 
   const tally = new Map();
   if (dimension === 'taskType') {
-    state.leads.forEach((lead) => {
+    commercialLeads().forEach((lead) => {
       const task = taskOf(lead);
       if (!task) return;
       const key = task.type || 'Sin tipo';
@@ -1136,7 +1139,7 @@ export function groupLeads(dimension) {
   } else {
     const field = { industry: 'industry', owner: 'owner', source: 'source' }[dimension];
     if (!field) return [];
-    state.leads.forEach((lead) => {
+    commercialLeads().forEach((lead) => {
       const key = lead[field] || 'Sin definir';
       tally.set(key, (tally.get(key) || 0) + 1);
     });
