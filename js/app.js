@@ -3103,15 +3103,112 @@ async function submitAuth(e) {
   }
 }
 
-async function forgotPassword() {
-  const email = $('authEmail').value.trim();
-  if (!email) return toast('Escribe tu correo primero.', 'error');
-  try {
-    await resetPassword(email);
-    toast('Te enviamos un correo para restablecer tu contraseña.');
-  } catch (err) {
-    toast(err.message || 'No se pudo enviar el correo.', 'error');
+function bindPasswordRecovery() {
+  const trigger = $('authForgot');
+  if (!trigger || $('forgotPasswordDialog')) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'forgotPasswordDialog';
+  dialog.className = 'modal';
+  dialog.dataset.keepOpen = 'true';
+  dialog.setAttribute('aria-labelledby', 'forgotPasswordTitle');
+  dialog.innerHTML = `
+    <form id="forgotPasswordForm" class="modal-card narrow" novalidate>
+      <div class="modal-head"><div>
+        <h2 id="forgotPasswordTitle">Recuperar contraseña</h2>
+        <p>Ingresa el correo de tu cuenta del CRM. Te enviaremos un enlace para crear una nueva contraseña.</p>
+      </div></div>
+      <div class="form-grid">
+        <label class="span-2">Correo electrónico
+          <input id="forgotPasswordEmail" type="email" autocomplete="email" required />
+        </label>
+        <p id="forgotPasswordError" class="auth-error span-2" role="alert" hidden></p>
+        <p id="forgotPasswordStatus" class="muted span-2" role="status" aria-live="polite" hidden></p>
+      </div>
+      <div class="modal-actions">
+        <button id="forgotPasswordBack" type="button" class="secondary-btn">Volver</button>
+        <button id="forgotPasswordSend" type="submit" class="primary-btn">Enviar enlace</button>
+      </div>
+    </form>`;
+  document.body.append(dialog);
+  const form = $('forgotPasswordForm');
+  const email = $('forgotPasswordEmail');
+  const errorBox = $('forgotPasswordError');
+  const status = $('forgotPasswordStatus');
+  const send = $('forgotPasswordSend');
+  const back = $('forgotPasswordBack');
+  let busy = false;
+  let completed = false;
+  function clearMessages() {
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    status.hidden = true;
+    status.textContent = '';
   }
+  function showError(message) {
+    status.hidden = true;
+    errorBox.textContent = message;
+    errorBox.hidden = false;
+  }
+  trigger.addEventListener('click', () => {
+    if (dialog.open) return;
+    completed = false;
+    clearMessages();
+    email.value = $('authEmail').value.trim();
+    email.disabled = false;
+    send.disabled = false;
+    send.hidden = false;
+    send.textContent = 'Enviar enlace';
+    back.textContent = 'Volver';
+    dialog.showModal();
+    email.focus();
+  });
+  back.addEventListener('click', () => { if (!busy) dialog.close(); });
+  dialog.addEventListener('cancel', ev => { if (busy) ev.preventDefault(); });
+  dialog.addEventListener('close', () => trigger.focus());
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (busy || completed) return;
+    clearMessages();
+    email.value = email.value.trim();
+    if (!email.validity.valid) {
+      showError('Ingresa un correo electrónico válido.');
+      email.focus();
+      return;
+    }
+    busy = true;
+    send.disabled = true;
+    back.disabled = true;
+    email.disabled = true;
+    send.textContent = 'Enviando…';
+    status.textContent = 'Procesando solicitud de recuperación…';
+    status.hidden = false;
+    try {
+      await resetPassword(email.value);
+      completed = true;
+      $('authEmail').value = email.value;
+      status.textContent = 'Solicitud recibida. Si el correo está asociado a una cuenta, recibirás un enlace para restablecer tu contraseña. Revisa también correo no deseado.';
+      send.hidden = true;
+      back.textContent = 'Volver al inicio de sesión';
+      back.focus();
+    } catch (err) {
+      const code = String(err?.code || '');
+      const message = String(err?.message || '');
+      if (err?.status === 429 || /rate.limit|over_email_send_rate_limit|security purposes|too many requests/i.test(code + ' ' + message)) {
+        showError('Se alcanzó el límite de envíos. Espera unos minutos antes de volver a solicitar un enlace.');
+      } else if (/redirect|redirect_to/i.test(code + ' ' + message)) {
+        showError('No se pudo generar el enlace de recuperación. Contacta al administrador del CRM.');
+      } else {
+        showError('No se pudo procesar la solicitud. Verifica tu conexión e inténtalo nuevamente. Si el problema continúa, contacta al administrador.');
+      }
+    } finally {
+      busy = false;
+      back.disabled = false;
+      email.disabled = completed;
+      send.disabled = completed;
+      send.textContent = 'Enviar enlace';
+      if (completed) back.focus();
+    }
+  });
 }
 
 async function submitAccessPassword(ev) {
@@ -4830,7 +4927,6 @@ function bindEvents() {
     authMode = authMode === 'signup' ? 'signin' : 'signup';
     renderAuthMode();
   });
-  $('authForgot').addEventListener('click', forgotPassword);
   bindSubmitOnce('accessPasswordForm', submitAccessPassword);
 
   document.addEventListener('click', handleClick);
@@ -4872,6 +4968,7 @@ function markCrmReady() {
 
 async function start() {
   document.title = String(CFG.appName || 'CRM');
+  bindPasswordRecovery();
   initPwa();
   fillStaticSelects();
   buildTaskTypeGroups();
@@ -4923,6 +5020,7 @@ async function start() {
       $('authScreen').hidden = true;
       $('appShell').hidden = false;
       if (userChanged) showStartupScreen('Cargando datos comerciales y módulos…');
+      if (s.recovery && !$('accessPasswordDialog').open) $('accessPasswordDialog').showModal();
       if (userChanged) {
         try {
           stopRealtime();
