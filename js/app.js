@@ -1406,7 +1406,7 @@ function openDetail(id) {
 
 function bindKanbanDrag() {
   let draggedId = null;
-  $('.deal-card[draggable="true"]').forEach((card) => {
+  $$('.deal-card[draggable="true"]').forEach((card) => {
     card.addEventListener('dragstart', (ev) => {
       draggedId = card.dataset.id;
       ev.dataTransfer.effectAllowed = 'move';
@@ -1414,7 +1414,7 @@ function bindKanbanDrag() {
     });
     card.addEventListener('dragend', () => card.classList.remove('dragging'));
   });
-  $('.kanban-list[data-stage]').forEach((list) => {
+  $$('.kanban-list[data-stage]').forEach((list) => {
     list.addEventListener('dragover', (ev) => {
       ev.preventDefault();
       list.classList.add('drop-target');
