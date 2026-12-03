@@ -8,7 +8,7 @@ const cases = [
 
 try {
   for (const testCase of cases) {
-    const page = await browser.newPage({ viewport: testCase.viewport });
+    const page = await browser.newPage({ viewport: testCase.viewport, locale: 'en-US' });
     const pageErrors = [];
     const consoleErrors = [];
 
@@ -51,6 +51,40 @@ try {
     if (!state.hasAppModule) throw new Error(`[${testCase.name}] No se encontró el módulo js/app.js.`);
     if (!state.authVisible && !state.appVisible) throw new Error(`[${testCase.name}] Pantalla blanca: authScreen y appShell siguen ocultos.`);
     if (state.horizontalOverflow) throw new Error(`[${testCase.name}] Hay overflow horizontal global (${state.width}x${state.height}).`);
+
+    // Calendario independiente del idioma del navegador, incluso en formularios dinámicos.
+    const dates = await page.evaluate(async () => {
+      const host=document.createElement('form');
+      host.innerHTML='<label>Fecha<input id="tfFixtureDate" type="date" min="2026-12-01" max="2026-12-10" value="2026-12-03"></label><label>Fecha y hora<input id="tfFixtureDateTime" type="datetime-local" value="2026-12-03T14:30"></label>';
+      document.body.append(host);
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      try {
+        const input=host.querySelector('#tfFixtureDate'), dt=host.querySelector('#tfFixtureDateTime');
+        const b=host.querySelector('[data-date-for="tfFixtureDate"]'), bdt=host.querySelector('[data-date-for="tfFixtureDateTime"]');
+        const initial=b?.textContent.includes('03/12/2026') && bdt?.textContent.includes('14:30');
+        input.value='2026-12-05';
+        const synced=b?.textContent.includes('05/12/2026');
+        let changes=0;input.addEventListener('change',()=>changes++);
+        b.click();
+        const cal=document.getElementById('tfSpanishCalendar');
+        const spanish=cal.open && cal.querySelector('.tf-cal-month').selectedOptions[0].textContent==='diciembre' && cal.textContent.includes('Limpiar') && cal.textContent.includes('Cancelar') && cal.querySelector('.tf-cal-weekday').textContent==='Lu';
+        const range=cal.querySelector('[data-date="2026-12-11"]').disabled;
+        cal.querySelector('[data-date="2026-12-08"]').click();
+        const saved=input.value==='2026-12-08'&&changes===1&&b.textContent.includes('08/12/2026');
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        bdt.click();
+        cal.querySelector('[data-date="2026-12-09"]').click();
+        cal.querySelector('#tfCalendarHour').value='18';cal.querySelector('#tfCalendarMinute').value='45';
+        [...cal.querySelectorAll('button')].find(x=>x.textContent==='Aceptar').click();
+        const datetime=dt.value==='2026-12-09T18:45'&&bdt.textContent.includes('18:45');
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        b.click();[...cal.querySelectorAll('button')].find(x=>x.textContent==='Limpiar').click();
+        const cleared=input.value==='' && b.textContent.includes('Seleccionar fecha');
+        return {initial,synced,spanish,range,saved,datetime,cleared,lang:document.documentElement.lang==='es-CL'};
+      } finally {document.getElementById('tfSpanishCalendar')?.close();host.remove();}
+    });
+    if (Object.values(dates).some(v=>!v)) throw new Error('Calendario español: '+JSON.stringify(dates));
+    console.log('SPANISH CALENDAR PASS',testCase.name,JSON.stringify(dates));
 
     // En IVA absorbido se muestra «IVA incluido», pero sin desglose interno.
     const rendered = await page.evaluate(async () => {
