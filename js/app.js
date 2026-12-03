@@ -708,7 +708,7 @@ function openLead(id) {
   const l = getLead(id) || {};
   if (id && !canEditLeadLocally(l)) return toast('Solo puedes editar oportunidades asignadas a ti.', 'error');
   const editing = Boolean(id);
-  $('leadDialogTitle').textContent = editing ? 'Editar datos de la empresa' : 'Nuevo lead';
+  $('leadDialogTitle').textContent = editing ? 'Editar datos de la empresa' : 'Nuevo prospecto';
   $('leadId').value = l.id || '';
   fillOwnerSelect(l.owner || session.profile?.name || '', l.ownerId || (!l.id ? session.user?.id || '' : ''));
   LEAD_FIELDS.forEach((k) => {
@@ -1090,7 +1090,7 @@ async function submitComm(e) {
     if (!(await addActivityConfirmed({ leadId, contactId: contactKey, type: 'WhatsApp', date: localDateTimeInput(), owner: lead.owner || '', detail: `WhatsApp preparado con plantilla "${templateName}" para ${contact.name || contact.phone}.` }))) return;
     window.open(`https://wa.me/${digits}?text=${encodeURIComponent(body)}`, '_blank', 'noopener');
   } else {
-    if (!contact?.email) return toast('Ese contacto no tiene email.', 'error');
+    if (!contact?.email) return toast('Ese contacto no tiene correo electrónico.', 'error');
     if (!(await addActivityConfirmed({ leadId, contactId: contactKey, type: 'Correo', date: localDateTimeInput(), owner: lead.owner || '', detail: `Correo preparado con plantilla "${templateName}" para ${contact.name || contact.email}.` }))) return;
     openExternal(`mailto:${encodeURIComponent(contact.email)}?subject=${encodeURIComponent($('commSubject').value)}&body=${encodeURIComponent(body)}`);
   }
