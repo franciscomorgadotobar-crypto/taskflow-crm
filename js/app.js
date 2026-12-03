@@ -100,6 +100,7 @@ import { downloadPriceListCsv, downloadPriceListXlsx, downloadAllPriceListsXlsx 
 import { isAdmin, isReadOnly, isSuper, onAuthChange, resetPassword, session, signIn, signOut, signUp } from './auth.js';
 import { canAccessView, firstAccessibleView } from './access.js';
 import { supabase } from './supabase.js';
+import { initSpanishDates } from './spanish-dates.js';
 import {
   clearLocal as hyperFocusClearLocal,
   hydrate as hyperFocusHydrate,
@@ -5043,6 +5044,7 @@ function markCrmReady() {
 }
 
 async function start() {
+  initSpanishDates();
   document.title = String(CFG.appName || 'CRM');
   bindPasswordRecovery();
   initPwa();
