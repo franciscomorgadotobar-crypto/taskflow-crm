@@ -660,7 +660,7 @@ function fillStaticSelects() {
   $('moduleChecks').innerHTML = MODULES.map(
     (v) => `<label><input type="checkbox" value="${escapeHtml(v)}"> ${escapeHtml(v)}</label>`
   ).join('');
-  $('quoteStatusField').innerHTML = QUOTE_STATUSES.map((s) => `<option value="${s.id}">${escapeHtml(s.label)}</option>`).join('');
+  $('quoteStatusField').innerHTML = QUOTE_STATUSES.filter(s=>s.id!=='aceptada').map((s) => `<option value="${s.id}">${escapeHtml(s.label)}</option>`).join('');
   const choose = '<option value="">— Seleccione —</option>';
   $('quotePaymentMethod').innerHTML = choose + PAYMENT_METHODS.map((m) => `<option value="${m.id}">${escapeHtml(m.label)}</option>`).join('');
   $('quotePaymentTerms').innerHTML = choose + PAYMENT_TERMS.map((t) => `<option value="${t.id}">${escapeHtml(t.label)}</option>`).join('');
@@ -2075,7 +2075,7 @@ function openQuoteBuilder(leadId = '', baseId = '', { alternative = false } = {}
     quoteDate: todayISO(),
     validUntil: addDaysISO(todayISO(), 7),
     contractMonths: base?.contractMonths || 12,
-    status: asAlternative ? 'borrador' : (base?.status || 'borrador'),
+    status: asAlternative || base?.status === 'aceptada' ? 'borrador' : (base?.status || 'borrador'),
     paymentMethod: base?.paymentMethod || '',
     paymentTerms: base?.paymentTerms || '',
     notes: previousEarly.notes,
