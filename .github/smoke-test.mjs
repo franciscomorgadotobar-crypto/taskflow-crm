@@ -684,7 +684,7 @@ try {
           fitsWidth: documentNode.scrollWidth <= documentNode.clientWidth + 2 &&
             body.scrollWidth <= body.clientWidth + 2,
           singleColumn: getComputedStyle(documentNode.querySelector('.qd-head')).gridTemplateColumns.trim().split(/\s+/).length === 1,
-          planSingleColumn: getComputedStyle(documentNode.querySelector('.qd-plan-grid')).gridTemplateColumns.trim().split(/\s+/).length === 1,
+          scopeFitsMobile: [...financialTable.querySelectorAll('tbody tr')].every(row => {const scope=row.querySelector('.qd-line-scope');return !!scope && scope.scrollWidth<=scope.clientWidth+2;}),
           priceCards: getComputedStyle(financialTable).display === 'block',
           labeledPrices: Boolean(financialTable.querySelector('td[data-label="Valor unitario UF"]')),
           footerButtonsVisible: [...dialog.querySelectorAll('.modal-actions button')]
