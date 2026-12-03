@@ -10,7 +10,7 @@ const end = source.indexOf('/* ---------- Tipo de tarea ---------- */', start);
 assert.ok(start !== -1 && end > start, 'No se encontró el controlador Kanban.');
 
 async function simulate({ origin = 'Contactado', target = 'Perdido', allowed = true,
-                          readonly = false, exists = true, success = true } = {}) {
+                          readonly = false, exists = true, success = true, readonlyBoard = false } = {}) {
   const eventsCard = new Map();
   const eventsColumn = new Map();
   const lead = exists ? { id: 'lead-test', company: 'Empresa de prueba', stage: origin } : null;
@@ -30,8 +30,8 @@ async function simulate({ origin = 'Contactado', target = 'Perdido', allowed = t
     addEventListener: (event, callback) => eventsColumn.set(event, callback)
   };
   const ctx = {
-    $$: (selector) => selector === '.deal-card' ? [card]
-      : selector === '.kanban-list' ? [column] : [],
+    $$: (selector) => selector === '.deal-card[draggable="true"]' ? (readonlyBoard ? [] : [card])
+      : selector === '.kanban-list[data-stage]' ? (readonlyBoard ? [] : [column]) : [],
     isReadOnly: () => readonly,
     canEditLeadLocally: () => allowed,
     getLead: () => lead,
@@ -46,6 +46,7 @@ async function simulate({ origin = 'Contactado', target = 'Perdido', allowed = t
   };
 
   runInNewContext(source.slice(start, end) + '\nbindKanbanDrag();', ctx);
+  if (readonlyBoard) { assert.equal(eventsCard.size,0); assert.equal(eventsColumn.size,0); return { changes, messages }; }
   eventsCard.get('dragstart')({ dataTransfer: { effectAllowed: '' } });
   await eventsColumn.get('drop')({ preventDefault: () => { prevented = true; } });
   return { lead, changes, messages, modalCalls, prevented };
@@ -65,6 +66,8 @@ for (const stage of ['Reunión / Demo', 'Propuesta', 'Ganado', 'Remarketing']) {
   assert.equal(outcome.lead.stage, stage);
   assert.equal(outcome.changes.length, 1);
 }
+// Un tablero compartido no expone eventos de arrastre ni destinos de cambio.
+assert.equal((await simulate({ readonlyBoard: true })).changes.length, 0);
 // Mismo destino: no guardar ni notificar un movimiento inexistente.
 assert.equal((await simulate({ origin: 'Perdido', target: 'Perdido' })).changes.length, 0);
 // Respeta permisos, modo lectura y errores de persistencia.
