@@ -135,18 +135,18 @@ try {
       // Comprobar estructura real y CSS aplicado para el generador html2pdf.
       docNode.style.cssText = 'position:absolute;left:-10000px;width:780px';
       document.body.appendChild(docNode);
-      const scopeSection = docNode.querySelector('.qd-included-capacities');
       const benefitsSection = docNode.querySelector('.qd-included-benefits');
       const economicSection = docNode.querySelector('.qd-unified-economics');
       const financialGroup = economicSection?.querySelector('.qd-financial-group');
       const summary = economicSection?.querySelector('.qd-economic-summary');
       const allRows = [...(economicSection?.querySelectorAll('.qd-unified-table tbody tr') || [])];
-      const orderOK = scopeSection?.nextElementSibling === benefitsSection &&
-        benefitsSection?.nextElementSibling === economicSection;
+      const orderOK = Boolean(benefitsSection && economicSection) &&
+        benefitsSection.nextElementSibling === economicSection &&
+        allRows.every(row => row.querySelector('td:first-child .qd-line-scope li'));
       const groupingOK = Boolean(economicSection && financialGroup && summary) &&
         allRows.length === 4 &&
-        allRows.filter((row) => row.querySelector('.qd-billing-once')).length === 1 &&
-        allRows.filter((row) => row.querySelector('.qd-billing-monthly')).length === 3 &&
+        allRows.map(row => row.querySelector('.qd-module-tag')?.textContent.trim()).join('|') === 'Implementación|OTs|OTs|Inventario' &&
+        allRows.map(row => row.querySelector('td:nth-child(2)')?.textContent.trim()).join('|') === '4|1|20|1' &&
         summary.querySelectorAll('.qd-economic-summary-row').length === 2 &&
         !economicSection.querySelector('.qd-setup-section, .qd-monthly-section') &&
         getComputedStyle(financialGroup).breakInside === 'avoid';
@@ -408,17 +408,18 @@ try {
         commercialEmailQuality,
         absorbedEmailHasIva: /IVA incluido/i.test(email),
         absorbedEmailHasFinalTotal: email.includes('238,00'),
-        fullCapacityIncluded: full.includes('Ítems de inventario ilimitados desde 10.000') && full.includes('Hasta 20.000 equipos seriados') && full.includes('Qué incluye cada solución contratada'),
+        fullCapacityIncluded: full.includes('Ítems de inventario ilimitados desde 10.000') && full.includes('Hasta 20.000 equipos seriados') && Boolean(new DOMParser().parseFromString(full,'text/html').querySelector('.qd-unified-table tbody tr .qd-line-scope')),
         commercialLanguage: full.includes('Propuesta de soluciones TaskFlow') && full.includes('Valor total del contrato'),
         noInvestmentTerminology: !/inversi[oó]n/i.test([normal, withSetup, monthlyOnly, email].join(' ')) && withSetup.includes('Total puesta en marcha') && monthlyOnly.includes('Total mensual') && normal.includes('Valor total del contrato'),
-        oldQuoteHasScope: oldHtml.includes('Qué incluye cada solución contratada') &&
+        oldQuoteHasScope: allRows.length === 4 &&
+          allRows.every(row => row.querySelector('.qd-line-scope li')) &&
           oldHtml.includes('plataforma web administrativa para gestión técnica') &&
           oldHtml.includes('aplicación móvil para gestión de trabajos en terreno') &&
-          oldHtml.includes('20 accesos de usuario') &&
-          oldHtml.includes('4 horas contratadas') &&
+          allRows[0].querySelector('td:nth-child(2)').textContent.trim() === '4' &&
+          allRows[2].querySelector('td:nth-child(2)').textContent.trim() === '20' &&
           oldHtml.includes('Ítems de inventario ilimitados desde 10.000'),
         oldQuoteNoInternalStatus: !oldHtml.includes('Estado:') && !oldHtml.includes('Borrador'),
-        benefitsBelowScope: orderOK && headingsOK,
+        benefitsBeforeEconomicTable: orderOK && headingsOK,
         pricesNotSplit: groupingOK,
         discountMonthsHidden,
         projectionAndTotalTogether: normal.includes('class="qd-projection-summary"') &&
@@ -457,7 +458,7 @@ try {
         !rendered.normalHasIva || !rendered.absorbedHasFinalTotal || !rendered.projectionUsesFinalPrice ||
         !rendered.commercialEmailQuality || !rendered.absorbedEmailHasIva || !rendered.absorbedEmailHasFinalTotal ||
         !rendered.fullCapacityIncluded || !rendered.commercialLanguage || !rendered.noInvestmentTerminology || !rendered.oldQuoteHasScope ||
-        !rendered.oldQuoteNoInternalStatus || !rendered.benefitsBelowScope ||
+        !rendered.oldQuoteNoInternalStatus || !rendered.benefitsBeforeEconomicTable ||
         !rendered.pricesNotSplit || !rendered.financialHeading || !rendered.commercialDiscountClarity || !rendered.wordButtonsPresent || !rendered.taxAndMonthlyLabels || !rendered.projectionAndTotalTogether || !rendered.discountMonthsHidden) {
       throw new Error('Documento USD de IVA absorbido incorrecto: ' + JSON.stringify(rendered));
     }
