@@ -32,7 +32,7 @@ import {
 const HF_TYPES = [
   { id: 'prospecting', label: 'Prospección nueva' },
   { id: 'reactivation', label: 'Reactivación' },
-  { id: 'remarketing', label: 'Remarketing' },
+  { id: 'remarketing', label: 'Reactivación' },
   { id: 'recovery', label: 'Recuperar no contactados' }
 ];
 
@@ -590,7 +590,7 @@ export function renderHyperFocus() {
 
     <div class="hf-principle">
       <strong>Base importada → Híper Foco → Gestión → CRM</strong>
-      <span>Solo los registros calificados pasan a Leads, Pipeline o Remarketing.</span>
+      <span>Solo los registros calificados pasan a Prospectos, Embudo o Reactivación.</span>
     </div>`;
 }
 
@@ -622,7 +622,7 @@ function renderCampaignCard(c) {
       <div><strong>${s.total}</strong><span>${isMemberView ? 'Mis registros' : 'Total'}</span></div>
       <div><strong>${s.pending + s.retry}</strong><span>Por gestionar</span></div>
       <div><strong>${s.converted}</strong><span>Prospectos</span></div>
-      <div><strong>${s.remarketing}</strong><span>Remarketing</span></div>
+      <div><strong>${s.remarketing}</strong><span>Reactivación</span></div>
       ${s.discarded
         ? `<button type="button" class="hf-stat-link" data-hf-action="open-discarded" data-id="${e(c.id)}" title="Ver los registros descartados">
              <strong>${s.discarded}</strong><span>Descartados ›</span>
@@ -1478,7 +1478,7 @@ function refreshImportAnalysis() {
       <div><strong>${a.unique.toLocaleString('es-CL')}</strong><span>Empresas únicas</span></div>
       <div><strong>${a.existing.toLocaleString('es-CL')}</strong><span>Ya existen en CRM</span></div>
       <div><strong>${a.blocked.toLocaleString('es-CL')}</strong><span>“No contactar”</span></div>
-      <div><strong>${a.noChannel.toLocaleString('es-CL')}</strong><span>Sin teléfono/email</span></div>
+      <div><strong>${a.noChannel.toLocaleString('es-CL')}</strong><span>Sin teléfono o correo</span></div>
       <div><strong>${a.actionable.toLocaleString('es-CL')}</strong><span>Entrarán a la cola</span></div>
     </div>
     ${a.consolidated ? `<p class="muted">${a.consolidated.toLocaleString('es-CL')} fila(s) repetidas se consolidarán para no gestionar la misma empresa dos veces.</p>` : ''}
@@ -2279,7 +2279,7 @@ function renderFailedRoute(record, contact) {
       ${showEmail ? '<button class="primary-btn" data-hf-action="compose-message" data-channel="email">Enviar correo con plantilla</button>' : '<button class="ghost-btn" data-hf-action="show-referral">Agregar correo / contacto</button>'}
       <button class="ghost-btn" data-hf-action="open-retry">Reintentar después</button>
       <button class="ghost-btn" data-hf-action="show-referral">Agregar / corregir contacto</button>
-      <button class="ghost-btn" data-hf-action="open-disposition" data-mode="remarketing">Pasar a remarketing</button>
+      <button class="ghost-btn" data-hf-action="open-disposition" data-mode="remarketing">Pasar a reactivación</button>
       <button class="danger-btn" data-hf-action="open-disposition" data-mode="discard">Descartar</button>
     </div>
     <button class="link-btn hf-back" data-hf-action="back-contact-result">← Volver al resultado</button>
@@ -2522,11 +2522,11 @@ function renderDisposition(record, contact) {
         <button class="danger-btn" data-hf-action="discard-record">Descartar y seguir →</button>
       </section>
       <section>
-        <strong>Remarketing</strong>
+        <strong>Reactivación</strong>
         <p>Es un “no por ahora”: se guarda en el CRM para retomarlo.</p>
         <label>Motivo<select id="hfRemarketingReason">${REMARKETING_REASONS.map((x) => `<option ${x === remarketingDefault ? 'selected' : ''}>${e(x)}</option>`).join('')}</select></label>
         <label>Retomar<input id="hfRemarketingDate" type="date" value="${e(addDaysISO(todayISO(), 30))}" /></label>
-        <button class="primary-btn" data-hf-action="remarketing-record">Guardar en Remarketing →</button>
+        <button class="primary-btn" data-hf-action="remarketing-record">Guardar en Reactivación →</button>
       </section>
     </div>
     <button class="link-btn hf-back" data-hf-action="back-route">← Volver</button>
