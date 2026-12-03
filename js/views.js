@@ -421,13 +421,13 @@ export function renderLeads(ui) {
   return `
     <div class="card lead-list-card">
       <div class="card-head lead-list-head">
-        <h3>Leads sin calificar</h3>
-        <button class="primary-btn" data-action="new-lead">+ Nuevo lead</button>
+        <h3>Prospectos sin calificar</h3>
+        <button class="primary-btn" data-action="new-lead">+ Nuevo prospecto</button>
       </div>
       <div class="card-body">
-        <div class="notice">Al calificar un lead pasa a “Contactado” y se administra desde Pipeline.</div>
+        <div class="notice">Al calificar un prospecto pasa a “Contactado” y se administra desde el embudo comercial.</div>
         <div class="toolbar lead-toolbar">
-          <input id="leadQuery" placeholder="Buscar empresa, contacto o email" value="${e(ui.leadFilters.query)}" />
+          <input id="leadQuery" placeholder="Buscar empresa, contacto o correo" value="${e(ui.leadFilters.query)}" />
           <select id="leadOwner">
             <option value="">Todos los responsables</option>
             ${owners.map((o) => `<option ${ui.leadFilters.owner === o ? 'selected' : ''}>${e(o)}</option>`).join('')}
@@ -545,7 +545,7 @@ function renderPipelineOwners(ui) {
           ${options.map(o => `<button type="button" class="small-btn ${o.id === selected ? 'active-view' : ''}" data-action="pipeline-owner" data-id="${e(o.id)}" aria-pressed="${o.id === selected}">${e(o.id === ownId ? 'Mi embudo · ' + o.name : o.name)} · ${count(o.id)}</button>`).join('')}
         </div>
         <div class="toolbar">
-          <input id="pipelineQuery" aria-label="Buscar prospectos" placeholder="Buscar empresa, contacto o email" value="${e(ui.pipelineFilters.query)}" />
+          <input id="pipelineQuery" aria-label="Buscar prospectos" placeholder="Buscar empresa, contacto o correo" value="${e(ui.pipelineFilters.query)}" />
           <select id="pipelineStage" aria-label="Etapa">
             <option value="">Todas las etapas</option>
             ${PIPELINE_STAGES.map(s => `<option value="${e(s)}" ${ui.pipelineFilters.stage === s ? 'selected' : ''}>${e(s)}</option>`).join('')}
@@ -705,7 +705,7 @@ export function renderImplementation() {
                       <td>${fmtMoney(l.value)}</td>
                       <td>${e((d.modules || []).join(', ') || 'Sin levantamiento')}</td>
                       <td>${e(d.integrations || '—')}</td>
-                      <td>${e(l.nextAction || 'Coordinar kick-off')}<div class="muted">${e(fmtDate(l.nextDate))}</div></td>
+                      <td>${e(l.nextAction || 'Coordinar reunión de inicio')}<div class="muted">${e(fmtDate(l.nextDate))}</div></td>
                       <td><button class="small-btn" data-action="open-discovery" data-id="${l.id}">Ver alcance</button></td>
                     </tr>`;
                   })
@@ -723,7 +723,7 @@ export function renderRemarketing() {
   const rows = state.leads.filter((l) => l.stage === 'Remarketing');
   return `
     <div class="card">
-      <div class="card-head"><h3>Prospectos en remarketing</h3><span class="muted">${rows.length} prospecto(s)</span></div>
+      <div class="card-head"><h3>Prospectos en reactivación</h3><span class="muted">${rows.length} prospecto(s)</span></div>
       <div class="card-body">
         <div class="notice">Prospectos con un "no" temporal (no ahora, el próximo año, etc.). Usá los correos de seguimiento para retomar contacto sin perder el hilo.</div>
         ${
