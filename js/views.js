@@ -1300,10 +1300,12 @@ function quoteOptionRow(q, index) {
       </div>
     </div>
     <div class="quote-option-meta">${e(q.sellerName || q.owner || 'Sin vendedor')} · actualizada ${e(fmtDateTime(q.updatedAt))}</div>
+    ${q.acceptedDate && q.status==='aceptada' ? `<div class="quote-option-meta">Aceptada el ${e(fmtDate(q.acceptedDate))} · ${e(({email:'Correo electrónico',whatsapp:'WhatsApp',verbal:'Confirmación verbal',oc:'Orden de compra del cliente',signed:'Cotización firmada'})[q.acceptanceMethod] || '')}${q.acceptanceNotes ? ` · ${e(q.acceptanceNotes)}` : ''}</div>` : ''}
     <div class="actions quote-option-actions">
       <button type="button" class="small-btn" data-action="view-quote" data-id="${e(q.id)}">Ver cotización</button>
       <button type="button" class="small-btn" data-action="edit-quote" data-id="${e(q.id)}">Editar (nueva versión)</button>
       <button type="button" class="small-btn" data-action="send-quote" data-id="${e(q.id)}">Preparar correo</button>
+      ${!isReadOnly() && q.isCurrent && (isAdmin() || q.ownerId === session.user?.id) && (!q.leadId || canEditLeadLocally(q.leadId)) && !(q.status === 'aceptada' && q.acceptedDate) ? `<button type="button" class="primary-btn" data-action="accept-quote" data-id="${e(q.id)}">Registrar aceptación</button>` : ''}
       ${isAdmin() || q.ownerId === session.user?.id ? `<button type="button" class="small-btn danger" data-action="delete-quote" data-id="${e(q.id)}">Eliminar</button>` : ''}
     </div>
     ${versions.length > 1 ? `<details class="quote-option-history">
