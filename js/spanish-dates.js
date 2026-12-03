@@ -50,8 +50,9 @@ function commit(value) {
   if(value) {
     if((input.min && value<input.min)||(input.max&&value>input.max)){dialog.querySelector('.tf-calendar-error').textContent='La fecha u hora está fuera del rango permitido.';return;}
   }
+  const previous=input.value;
   input.value=value;
-  if(!input.validity.valid && value) {dialog.querySelector('.tf-calendar-error').textContent='Selecciona una fecha y hora válidas.';return;}
+  if(!input.validity.valid && value) {input.value=previous;dialog.querySelector('.tf-calendar-error').textContent='Selecciona una fecha y hora válidas.';return;}
   dialog.close();
   input.dispatchEvent(new Event('input',{bubbles:true}));
   input.dispatchEvent(new Event('change',{bubbles:true}));
