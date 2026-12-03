@@ -147,7 +147,7 @@ function decorateNavigation() {
   });
 
   const pipeline = q('.nav-item[data-view="pipeline"]', nav);
-  if (pipeline) pipeline.textContent = 'Pipeline';
+  if (pipeline) pipeline.textContent = 'Embudo comercial';
 
   // Compatibilidad con shells antiguos en caché: ChileCompra ya no lleva badge "Nuevo".
   qa('.nav-new-badge', nav).forEach((badge) => badge.remove());
@@ -317,7 +317,7 @@ function buildHeaderTools() {
         <div id="v2SearchResults" class="v2-search-results" hidden></div>
       </div>
       <button id="v2ContextHelp" class="v2-context-help" type="button" title="Ayuda de esta pantalla" aria-label="Ayuda de esta pantalla">?</button>
-      <button class="primary-btn v2-new-lead" type="button" data-action="new-lead">+ Nuevo lead</button>
+      <button class="primary-btn v2-new-lead" type="button" data-action="new-lead">+ Nuevo prospecto</button>
       <div class="v2-user-wrap">
         <button id="v2UserBtn" class="v2-user-btn" type="button" aria-haspopup="menu" aria-expanded="false">
           <span id="v2Avatar" class="v2-avatar">CR</span>
@@ -741,13 +741,13 @@ function renderDashboardSummary() {
 
     summary.innerHTML = `
       <article class="v2-summary-kpi v2-pipeline-hero is-clickable" data-v2-dashboard-action="pipeline" role="button" tabindex="0">
-        <div class="v2-kpi-label-row"><span>Pipeline activo</span><span class="v2-kpi-info" aria-label="Valor total de oportunidades abiertas">i</span></div>
+        <div class="v2-kpi-label-row"><span>Embudo activo</span><span class="v2-kpi-info" aria-label="Valor total de oportunidades abiertas">i</span></div>
         <strong>${esc(money(m.pipelineValue))}</strong>
         <small><b>${m.open.length}</b> ${m.open.length === 1 ? 'oportunidad abierta' : 'oportunidades abiertas'}</small>
         <div class="v2-pipeline-chart" aria-label="Oportunidades por etapa">${pipelineSnapshot.bars}</div>
       </article>
       <article class="v2-summary-kpi v2-kpi-opportunities is-clickable" data-v2-dashboard-action="opportunities" role="button" tabindex="0">
-        <span class="v2-kpi-icon" aria-hidden="true">▦</span><span>Oportunidades</span><strong>${m.open.length}</strong><small>Activas en el pipeline</small><b class="v2-card-chevron">›</b>
+        <span class="v2-kpi-icon" aria-hidden="true">▦</span><span>Oportunidades</span><strong>${m.open.length}</strong><small>Activas en el embudo</small><b class="v2-card-chevron">›</b>
       </article>
       <article class="v2-summary-kpi v2-kpi-today ${counts.today ? 'attention' : ''} is-clickable" data-v2-dashboard-action="today" role="button" tabindex="0">
         <span class="v2-kpi-icon" aria-hidden="true">✓</span><span>Pendientes hoy</span><strong>${counts.today}</strong><small>Seguimientos para hoy</small><b class="v2-card-chevron">›</b>
