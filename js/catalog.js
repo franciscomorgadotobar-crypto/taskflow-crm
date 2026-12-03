@@ -137,10 +137,10 @@ export const USER_ROLES = [
 
 export const USER_MODULES = [
   { id: 'dashboard', label: 'Resumen', group: 'General', detail: 'Panel general y métricas de gestión.' },
-  { id: 'leads', label: 'Leads', group: 'Comercial', detail: 'Empresas nuevas antes de entrar al pipeline.' },
+  { id: 'leads', label: 'Prospectos', group: 'Comercial', detail: 'Empresas nuevas antes de entrar al embudo comercial.' },
   { id: 'hyperfocus', label: 'Híper Foco', group: 'Comercial', detail: 'Prospección masiva y tratamiento de bases.' },
-  { id: 'pipeline', label: 'Pipeline', group: 'Comercial', detail: 'Oportunidades comerciales activas.' },
-  { id: 'remarketing', label: 'Remarketing', group: 'Comercial', detail: 'Prospectos para retomar más adelante.' },
+  { id: 'pipeline', label: 'Embudo comercial', group: 'Comercial', detail: 'Oportunidades comerciales activas.' },
+  { id: 'remarketing', label: 'Reactivación', group: 'Comercial', detail: 'Prospectos para retomar más adelante.' },
   { id: 'implementation', label: 'Implementación', group: 'Operación', detail: 'Clientes ganados y puesta en marcha.' },
   { id: 'templates', label: 'Plantillas', group: 'Herramientas', detail: 'Mensajes reutilizables para comunicación.' },
   { id: 'chilecompra', label: 'ChileCompra', group: 'Comercial', detail: 'Seguimientos y oportunidades de compras públicas.' },
@@ -162,14 +162,14 @@ export const CRM_FLOW = [
     step: '0',
     title: 'Híper Foco',
     tagline: 'Bases masivas antes del CRM',
-    detail: 'Zona de staging para prospectar bases CSV/Excel sin convertir miles de filas en leads. Se gestiona una empresa a la vez y solo lo que califica entra al CRM.',
+    detail: 'Zona de preparación para prospectar bases CSV/Excel sin convertir miles de filas en prospectos. Se gestiona una empresa a la vez y solo lo que califica entra al CRM.',
     does: ['Importar y mapear bases heterogéneas', 'Consolidar empresas y detectar coincidencias con el CRM', 'Llamar, escribir, reintentar, enriquecer contactos o descartar sin salir de la sesión'],
     goes: ['<strong>Interesado</strong> → entra como prospecto en “Contactado”', '<strong>No por ahora</strong> → pasa a Remarketing', '<strong>Sin contacto</strong> → reintento dentro de Híper Foco']
   },
   {
     id: 'leads',
     step: '1',
-    title: 'Leads',
+    title: 'Prospectos',
     tagline: 'Empresas sin calificar',
     detail: 'Puerta de entrada. Todo contacto nuevo nace acá con la etapa “Lead” y todavía no cuenta como oportunidad del embudo.',
     does: ['Crear la empresa con su contacto principal', 'Sumar más contactos de la misma empresa', 'Registrar actividades y llamar, escribir o mandar WhatsApp', 'Completar el levantamiento comercial'],
@@ -187,7 +187,7 @@ export const CRM_FLOW = [
   {
     id: 'remarketing',
     step: '3',
-    title: 'Remarketing',
+    title: 'Reactivación',
     tagline: 'El “no” temporal',
     detail: 'Prospectos que dijeron “ahora no”, “el próximo año” o “sin presupuesto”. No se pierden: quedan en lista con su motivo para retomarlos cuando corresponda.',
     does: ['Guardar el motivo del “no” temporal', 'Enviar los correos de seguimiento 1, 2 y 3', 'Agendar cuándo retomar'],
