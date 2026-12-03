@@ -79,6 +79,7 @@ import {
   previewQuote,
   savePriceListItem,
   saveQuote,
+  registerQuoteAcceptance,
   startRealtime as quotesStartRealtime,
   state as quoteState,
   stopRealtime as quotesStopRealtime,
@@ -2582,6 +2583,50 @@ async function downloadQuotePdf(doc) {
   }
 }
 
+const ACCEPTANCE_METHODS = {email:'Correo electrónico',whatsapp:'WhatsApp',verbal:'Confirmación verbal',oc:'Orden de compra del cliente',signed:'Cotización firmada'};
+function canRegisterAcceptance(q) {
+  return Boolean(q?.isCurrent && !isReadOnly() && (isAdmin() || q.ownerId===session.user?.id) && (!q.leadId || canEditLeadLocally(q.leadId)) && !(q.status==='aceptada' && q.acceptedDate));
+}
+function openQuoteAcceptance(id) {
+  const q=getQuote(id);
+  if (!canRegisterAcceptance(q)) return toast('No puedes registrar la aceptación de esta versión.', 'error');
+  let dialog=$('quoteAcceptanceDialog');
+  if (!dialog) {
+    dialog=document.createElement('dialog');
+    dialog.id='quoteAcceptanceDialog'; dialog.className='modal'; dialog.dataset.keepOpen='true';
+    dialog.innerHTML=`<form id="quoteAcceptanceForm" class="modal-card">
+      <div class="modal-head"><div><h2>Registrar aceptación</h2><p id="quoteAcceptanceSubtitle"></p></div></div>
+      <div class="form-grid">
+        <label class="span-2">Fecha de aceptación<input id="quoteAcceptanceDate" type="date" required /></label>
+        <label class="span-2">Medio de aceptación<select id="quoteAcceptanceMethod" required><option value="">Seleccionar</option>${Object.entries(ACCEPTANCE_METHODS).map(([value,label])=>`<option value="${value}">${escapeHtml(label)}</option>`).join('')}</select></label>
+        <label class="span-2">Observaciones (opcional)<textarea id="quoteAcceptanceNotes" rows="3" maxlength="4000" placeholder="Quién aceptó y condiciones acordadas"></textarea></label>
+      </div><p class="muted">Se conserva la versión de la cotización. La oportunidad no pasa automáticamente a Ganado.</p>
+      <div class="modal-actions"><button type="button" class="ghost-btn" id="quoteAcceptanceCancel">Cancelar</button><button type="submit" class="primary-btn" id="quoteAcceptanceSubmit">Confirmar aceptación</button></div></form>`;
+    document.body.append(dialog);
+    $('quoteAcceptanceCancel').addEventListener('click',()=>{if ($('quoteAcceptanceForm').dataset.submitting!=='1') dialog.close();});
+    dialog.addEventListener('cancel',ev=>{if ($('quoteAcceptanceForm').dataset.submitting==='1') ev.preventDefault();});
+    bindSubmitOnce('quoteAcceptanceForm',submitQuoteAcceptance);
+  }
+  dialog.dataset.quoteId=id;
+  $('quoteAcceptanceSubtitle').textContent=(q.number || 'Cotización')+' · v'+q.version+' · '+(getLead(q.leadId)?.company || q.client?.company || '');
+  $('quoteAcceptanceDate').max=todayISO(); $('quoteAcceptanceDate').value=todayISO();
+  $('quoteAcceptanceMethod').value=''; $('quoteAcceptanceNotes').value='';
+  if (!dialog.open) dialog.showModal();
+}
+async function submitQuoteAcceptance(ev) {
+  ev.preventDefault();
+  const dialog=$('quoteAcceptanceDialog'), id=dialog.dataset.quoteId, q=getQuote(id);
+  if (!canRegisterAcceptance(q)) return toast('No puedes registrar la aceptación de esta versión.', 'error');
+  const date=$('quoteAcceptanceDate').value, method=$('quoteAcceptanceMethod').value, notes=$('quoteAcceptanceNotes').value.trim();
+  if (!date || date>todayISO() || !ACCEPTANCE_METHODS[method]) return toast('Selecciona una fecha válida y el medio de aceptación.', 'error');
+  const result=await registerQuoteAcceptance(id,date,method,notes);
+  if (!result) return;
+  dialog.close();
+  await hydrate();
+  render();
+  if ($('quoteViewDialog').open) openQuoteView(id);
+  toast(result.already_registered?'La aceptación ya estaba registrada.':result.task_created?'Aceptación registrada. Tarea de formalización creada.':'Aceptación registrada. Se conservan las tareas existentes.');
+}
 function openQuoteView(id) {
   const q = getQuote(id);
   if (!q) return;
@@ -2621,6 +2666,10 @@ function openQuoteView(id) {
   altBtn.dataset.id = versions.find((v) => v.isCurrent)?.id || q.id;
   altBtn.textContent = quoteFamilyOf(q).length > 1 ? 'Crear otra alternativa' : 'Crear alternativa';
   altBtn.hidden = isReadOnly();
+  let acceptBtn=$('quoteViewAcceptanceBtn');
+  if (!acceptBtn) { acceptBtn=document.createElement('button'); acceptBtn.id='quoteViewAcceptanceBtn'; acceptBtn.type='button'; acceptBtn.className='primary-btn'; acceptBtn.dataset.action='accept-quote'; acceptBtn.textContent='Registrar aceptación'; $('quoteViewSendBtn').insertAdjacentElement('afterend',acceptBtn); }
+  acceptBtn.dataset.id=q.id; acceptBtn.hidden=!canRegisterAcceptance(q);
+  if(q.acceptedDate) $('quoteViewSubtitle').textContent += ' · Aceptada '+fmtDate(q.acceptedDate)+' · '+(ACCEPTANCE_METHODS[q.acceptanceMethod]||'');
   $('quoteViewSendBtn').dataset.id = q.id;
   $('quoteViewPdfBtn').dataset.id = q.id;
   // Botón disponible también para PWA con HTML previamente almacenado.
@@ -3827,6 +3876,7 @@ const ACTIONS = {
     openQuoteBuilder(q.leadId, quoteId);
   },
   'view-quote': (id) => openQuoteView(id),
+  'accept-quote': (id) => openQuoteAcceptance(id),
   'quote-family': (id) => openQuoteView(id),
   'new-quote-alternative': (id, btn) => {
     const q = getQuote(id || btn?.dataset.id);
