@@ -36,7 +36,7 @@ import { readOptionalQuoteData } from './quote-optionals.js';
 import { QUOTE_IMPLEMENTATION_STEPS } from './quote-implementation.js';
 import { quoteDiscountComparison, quoteDiscountPercent } from './quote-commercial-pricing.js';
 import { DEFENDER_DEFAULT, DEFENDER_HARDWARE, DEFENDER_TAGS, calculateDefender } from './defender-pricing.js';
-import { clientServiceName, clientServiceScope, clientServiceQuantity, clientServiceModule } from './quote-client-copy.js';
+import { clientServiceName, clientServiceScope, clientServiceQuantity, clientServiceModule, catalogServiceName, isInternalRepairService } from './quote-client-copy.js';
 import { isAdmin, isReadOnly, isSuper, session } from './auth.js';
 import { availableTutorialsForRole, teamTutorialStatus } from './tutorials.js';
 import {
@@ -1534,7 +1534,7 @@ function renderCommercialQuoteV2() {
   const items = list ? itemsOfPriceList(list.id).filter(x => x.active) : [];
   return '<section class="card" style="padding:24px"><h2>Propuesta comercial · TaskFlow</h2><p>Seleccione las soluciones, revise las capacidades incluidas y prepare una propuesta clara para su cliente.</p>' +
     '<div class="form-grid"><label>Empresa<input id="v2Company" placeholder="Nombre de la empresa"></label><label>Contacto<input id="v2Contact" placeholder="Nombre del contacto"></label><label>Modalidad<select id="v2Mode"><option value="standard">Comercial estándar</option><option value="early">Acceso anticipado</option></select></label></div>' +
-    '<h3>Selecciona las soluciones</h3><div class="list">' + items.map(item=>'<label style="display:flex;align-items:center;gap:12px;padding:12px;border-bottom:1px solid #8883"><input type="checkbox" class="v2-select" data-code="'+e(item.code)+'" data-price="'+item.price+'" data-id="'+e(item.id)+'" data-period="'+e(item.periodicity)+'"><span style="flex:1"><strong>'+e(commercialName(item))+'</strong><small style="display:block">'+e(item.category)+' · '+e(item.periodicity === 'unico' ? 'Pago único' : 'Mensual')+'</small>'+(item.description ? '<small class="price-item-scope" style="display:block">'+e(item.description)+'</small>' : '')+'</span><span>'+fmtAmount(item.price,list.currency)+' '+e(list.currency)+'</span><input type="number" class="v2-qty" value="1" min="1" step="1" style="width:65px" aria-label="Cantidad"></label>').join('') +
+    '<h3>Selecciona las soluciones</h3><div class="list">' + items.map(item=>'<label style="display:flex;align-items:center;gap:12px;padding:12px;border-bottom:1px solid #8883"><input type="checkbox" class="v2-select" data-code="'+e(item.code)+'" data-price="'+item.price+'" data-id="'+e(item.id)+'" data-period="'+e(item.periodicity)+'"><span style="flex:1"><strong>'+e(commercialName(item))+'</strong><small style="display:block">'+e(item.category)+' · '+e(item.periodicity === 'unico' ? 'Pago único' : 'Mensual')+'</small>'+((item.description || isInternalRepairService(item)) ? '<small class="price-item-scope" style="display:block">'+e(isInternalRepairService(item) ? clientServiceScope(item) : item.description)+'</small>' : '')+'</span><span>'+fmtAmount(item.price,list.currency)+' '+e(list.currency)+'</span><input type="number" class="v2-qty" value="1" min="1" step="1" style="width:65px" aria-label="Cantidad"></label>').join('') +
     '</div><div id="v2Summary" class="card" style="margin-top:18px;padding:18px">Selecciona los servicios para preparar tu propuesta.</div><div class="button-row" style="margin-top:16px"><button type="button" class="primary-btn" data-action="v2-print">Descargar propuesta PDF V2</button></div><p class="muted">Los importes se calculan en '+e(list?.currency || 'UF')+' con la lista vigente, sin alterar la cotización tradicional.</p></section>';
 }
 
@@ -1763,7 +1763,7 @@ export function quoteDocHtml(doc) {
           <table class="qd-table qd-optional-table">
             <thead><tr><th>Complemento</th><th class="num">Cant.</th><th class="num">Precio unit. ${cur}</th><th class="num">Valor referencial ${cur}</th></tr></thead>
             <tbody>${group.map((it) => `<tr>
-              <td data-label="Complemento"><strong>${e(it.name)}</strong> ${moduleTag(it)}${scopeHtml(it)}</td>
+              <td data-label="Complemento"><strong>${e(catalogServiceName(it))}</strong> ${moduleTag(it)}${scopeHtml(it)}</td>
               <td class="num" data-label="Cantidad">${fmtNumber(it.quantity)}</td>
               <td class="num" data-label="Precio unitario ${cur}">${amount(it.unitPrice)}<div class="qd-muted">${it.includesIva ? 'IVA incluido' : 'neto + IVA'} · ${it.periodicity === 'unico' ? 'pago único' : 'mensual'}</div></td>
               <td class="num" data-label="Valor referencial ${cur}"><strong>${amount(it.total)}</strong><div class="qd-muted">IVA incluido</div></td>
@@ -1912,7 +1912,7 @@ export function quoteOptionalLinesHtml(builder) {
     <tbody>${builder.optionalItems.map((it, index) => {
       const value = buildQuoteOptionalItems({ ...builder, optionalItems: [it] })[0];
       return `<tr>
-        <td><strong>${e(value?.name || it.name || 'Producto no disponible')}</strong><div class="muted">${e((value?.periodicity || it.periodicity) === 'unico' ? 'Pago único' : 'Mensual')}</div>${quoteLineDetailHtml(quoteState.priceListItems.find((row) => row.id === it.priceListItemId) || value || it)}</td>
+        <td><strong>${e(catalogServiceName(value || it) || it.name || 'Producto no disponible')}</strong><div class="muted">${e((value?.periodicity || it.periodicity) === 'unico' ? 'Pago único' : 'Mensual')}</div>${quoteLineDetailHtml(quoteState.priceListItems.find((row) => row.id === it.priceListItemId) || value || it)}</td>
         <td><input type="number" class="cell-input qty" min="1" step="1" data-quote-optional-qty="${index}" value="${e(it.quantity)}" aria-label="Cantidad de ${e(it.name || 'complemento')}" /></td>
         <td>${value ? fmtAmount(value.unitPrice, currency) : 'Falta tipo de cambio'}</td>
         <td><strong>${value ? fmtAmount(value.total, currency) : '—'}</strong></td>
