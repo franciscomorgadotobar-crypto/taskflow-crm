@@ -1,4 +1,4 @@
-import { clientServiceName, clientServiceScope, clientServiceModule } from './quote-client-copy.js';
+import { clientServiceName, clientServiceScope, clientServiceModule, catalogServiceName } from './quote-client-copy.js';
 import { readOptionalQuoteData } from './quote-optionals.js';
 import { QUOTE_IMPLEMENTATION_STEPS } from './quote-implementation.js';
 import { quoteDiscountComparison, quoteDiscountPercent } from './quote-commercial-pricing.js';
@@ -71,7 +71,7 @@ export function quoteWordModel(rawDoc = {}) {
       total: money(l.total)
     })),
     optional: optional.map((o) => ({
-      name: o.name || 'Complemento',
+      name: catalogServiceName(o) || 'Complemento',
       description: clientServiceScope(o),
       module: clientServiceModule(o),
       periodicity: o.periodicity === 'unico' ? 'Pago único' : 'Mensual',

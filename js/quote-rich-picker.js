@@ -1,4 +1,4 @@
-import { clientServiceScope } from './quote-client-copy.js';
+import { clientServiceScope, catalogServiceName } from './quote-client-copy.js';
 import { fmtCurrency } from './utils.js';
 
 /**
@@ -83,7 +83,7 @@ export function enhanceQuoteProductSelect(select, products = [], currency = 'UF'
 
   const updateTrigger = () => {
     const current = selectedItem();
-    triggerName.textContent = current?.name || 'Seleccionar producto';
+    triggerName.textContent = catalogServiceName(current) || 'Seleccionar producto';
     triggerPrice.textContent = current ? fmtCurrency(current.price, money) : '';
   };
 
@@ -95,7 +95,7 @@ export function enhanceQuoteProductSelect(select, products = [], currency = 'UF'
       return;
     }
     const eyebrow = make('span', 'quote-rich-detail-eyebrow', 'CONTENIDO DEL PRODUCTO');
-    const name = make('strong', 'quote-rich-detail-title', item.name);
+    const name = make('strong', 'quote-rich-detail-title', catalogServiceName(item));
     const price = make('div', 'quote-rich-detail-price',
       fmtCurrency(item.price, money) + ' · ' + (item.periodicity === 'unico' ? 'pago único' : 'mensual'));
     const lines = capabilities(item);
@@ -118,7 +118,7 @@ export function enhanceQuoteProductSelect(select, products = [], currency = 'UF'
   const renderOptions = () => {
     const term = normal(search.value);
     visible = items.filter((item) => {
-      const searchTerms = [item.name, item.category, item.code, ...capabilities(item)];
+      const searchTerms = [catalogServiceName(item), item.name, item.category, item.code, ...capabilities(item)];
       return !term || normal(searchTerms.join(' ')).includes(term);
     });
     options.replaceChildren();
@@ -143,7 +143,7 @@ export function enhanceQuoteProductSelect(select, products = [], currency = 'UF'
         button.setAttribute('role', 'option');
         button.setAttribute('aria-selected', String(select.value === item.id));
         const top = make('span', 'quote-rich-option-heading');
-        top.append(make('strong', '', item.name), make('span', '', fmtCurrency(item.price, money)));
+        top.append(make('strong', '', catalogServiceName(item)), make('span', '', fmtCurrency(item.price, money)));
         const features = capabilities(item);
         const summary = make('span', 'quote-rich-option-summary',
           features.slice(0, 2).join(' · ') || 'Ver características');
@@ -336,7 +336,7 @@ export function mountQuoteCatalog(host, products, currency) {
     const icon = make('span', 'quote-module-icon');
     icon.setAttribute('aria-hidden','true');
     icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + icons[name] + '</svg>';
-    const title = make('strong', '', name);
+    const title = make('strong', '', name === 'Gestión Interna' ? 'Gestión Interna · Reparaciones y laboratorio' : name);
     const meta = make('span', 'quote-module-count', rows.length + ' servicios');
     button.append(icon, title, meta);
     button.addEventListener('click', () => selectModule(name));
@@ -388,7 +388,7 @@ export function mountQuoteCatalog(host, products, currency) {
     modules.classList.toggle('has-active', Boolean(activeModule));
     header.hidden = !activeModule;
     count.hidden = !activeModule;
-    moduleLabel.textContent = activeModule;
+    moduleLabel.textContent = activeModule === 'Gestión Interna' ? 'Gestión Interna · Reparaciones y laboratorio' : activeModule;
     body.replaceChildren();
     if (!activeModule) {
       body.append(make('p', 'muted quote-catalog-choose', products.length ? 'Selecciona un módulo para ver sus planes y servicios.' : 'Esta lista no tiene servicios activos.'));
@@ -414,7 +414,7 @@ export function mountQuoteCatalog(host, products, currency) {
         const card = make('article', 'quote-catalog-card');
         card.dataset.catalogProduct = product.id;
         const top = make('div', 'quote-catalog-card-top');
-        const name = make('strong', '', product.name);
+        const name = make('strong', '', catalogServiceName(product));
         const price = make('div', 'quote-catalog-price');
         price.append(make('strong', '', fmtCurrency(product.price, currency)), make('small', '', product.periodicity === 'unico' ? 'Pago único' : 'Mensual'));
         top.append(name, price);

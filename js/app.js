@@ -91,6 +91,7 @@ import {
 import { fetchQuoteRate, formatQuoteRate, parseQuoteRate } from './quote-rates.js';
 import { DEFENDER_DEFAULT, defenderConfig, defenderPriceListName, defenderPriceListItems, defenderQuoteLines, defenderNotes } from './defender-pricing.js';
 import { mountQuoteCatalog } from './quote-rich-picker.js';
+import { clientServiceScope, isInternalRepairService } from './quote-client-copy.js';
 import { readOptionalQuoteData, writeOptionalQuoteData } from './quote-optionals.js';
 import { ensureQuoteFormControls, ensurePriceItemDescription } from './quote-form-compat.js';
 import { addQuotePdfFooters } from './quote-pdf-cleanup.js';
@@ -1648,7 +1649,8 @@ function commercialV2Draft() {
   const rows = [...document.querySelectorAll('.v2-select:checked')].map(el => {
     const qty = Math.max(1, Math.floor(Number(el.closest('label').querySelector('.v2-qty')?.value || 1)));
     const unitPrice = Number(el.dataset.price || 0);
-    return { name: el.closest('label').querySelector('strong')?.textContent || '', description: getPriceListItem(el.dataset.id)?.description || '', qty, unitPrice, amount: qty * unitPrice, period: el.dataset.period };
+    const item = getPriceListItem(el.dataset.id);
+    return { name: el.closest('label').querySelector('strong')?.textContent || '', description: isInternalRepairService(item) ? clientServiceScope(item) : item?.description || '', qty, unitPrice, amount: qty * unitPrice, period: el.dataset.period };
   });
   return { company: $('v2Company')?.value.trim() || '', contact: $('v2Contact')?.value.trim() || '', currency: list?.currency || 'UF', rows, early: $('v2Mode')?.value === 'early' };
 }
