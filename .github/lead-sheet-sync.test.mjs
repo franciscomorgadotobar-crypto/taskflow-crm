@@ -11,7 +11,8 @@ const {
   mapIndustry,
   prettyAnswer,
   chileDateTime,
-  detectColumns
+  detectColumns,
+  stageFromStatus
 } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 
 // ---------- CSV ----------
@@ -68,8 +69,8 @@ assert.equal(headers[cols.technicians], '¿cuántas_personas_trabajan_en_terreno
 assert.equal(headers[cols.contact], 'nombre_completo');
 
 const { rows, skipped } = mapSheetRows(parseCsv(csv), { sourceLabel: 'Meta Ads' });
-assert.deepEqual(skipped, { withoutId: 1, test: 1 }, 'omite filas sin id y leads de prueba de Meta');
-assert.deepEqual(rows.map((r) => r.external_id), ['l:100', 'l:300', 'l:200'], 'ordenados por fecha real, no por fila');
+assert.deepEqual(skipped, { withoutId: 0, test: 1 }, 'omite los leads de prueba de Meta');
+assert.deepEqual(rows.map((r) => r.external_id), ['l:100', 'l:300', 'l:200', 'manual:sinid@demo.cl'], 'ordenados por fecha real; sin id se usa el correo');
 
 const [benja, ana, carla] = rows;
 assert.equal(benja.contact, 'Benja', 'letras decorativas Unicode quedan como texto normal');
@@ -110,5 +111,44 @@ assert.equal(english.rows[0].contact, 'Diego Rojas');
 assert.equal(english.rows[0].company, 'Empresa Inglesa');
 assert.equal(english.rows[0].phone, '+56977777777');
 assert.equal(english.rows[0].industry, '');
+
+// ---------- Estados, hoja Gestión e ingresos a mano ----------
+assert.equal(stageFromStatus('Propuesta enviada      '), 'Propuesta');
+assert.equal(stageFromStatus('Reunión agendada'), 'Reunión / Demo');
+assert.equal(stageFromStatus('Descartado'), 'Perdido');
+assert.equal(stageFromStatus('Sin respuesta'), 'Lead');
+assert.equal(stageFromStatus('CREATED'), 'Lead');
+assert.equal(normalizePhone('p:+560998575236'), '+56998575236', 'cero sobrante después del código de país');
+
+const current = mapSheetRows(
+  [
+    ['id', 'created_time', 'platform', '¿a_qué_rubro_pertenece_tu_empresa?', 'nombre_completo', 'número_de_teléfono',
+      'correo_electrónico', 'nombre_de_la_empresa', '¿cuántas_personas_trabajan_en_terreno_en_tu_operación?_', 'lead_status'],
+    ['l:10', '2026-12-09T05:48:30-05:00', 'fb', 'telecomunicaciones', 'Eva Uno', 'p:+56911111111', 'eva@demo.cl', 'Uno SpA', '', 'CREATED'],
+    ['Ingreso manual', '7-12-2026', '', '', 'Fito Dos', 'p:+56922222222', 'fito@demo.cl', 'Dos SpA', '1 a 5', 'CREATED'],
+    ['Ingreso manual', '4-12-2026', '', 'Equipos Médicos', 'Gaby Tres', 'p:+56933333333', 'gaby@demo.cl', 'Tres SpA', '1 a 5', 'Contactado'],
+    ['', '', '', '', 'Sin datos', '', '', 'Nada', '', '']
+  ],
+  {
+    management: [
+      ['Responsable', 'Nombre empresa', 'Nombre persona', 'Mail', 'Teléfono', 'Estado'],
+      ['ALLISON', 'Uno SpA', 'Eva Uno', 'EVA@demo.cl', '56911111111', 'Propuesta enviada'],
+      ['FRANCISCO', 'Dos SpA', 'Fito Dos', 'otro@demo.cl', '56922222222', 'Descartado']
+    ]
+  }
+);
+assert.deepEqual(current.skipped, { withoutId: 1, test: 0 });
+assert.deepEqual(
+  current.rows.map((r) => [r.external_id, r.stage, r.responsable]),
+  [
+    ['manual:gaby@demo.cl', 'Contactado', ''],
+    ['manual:fito@demo.cl', 'Perdido', 'FRANCISCO'],
+    ['l:10', 'Propuesta', 'ALLISON']
+  ],
+  'cada ingreso a mano es distinto; Gestión manda sobre el estado de la primera hoja'
+);
+assert.equal(current.rows[0].created_at, '2026-12-04T15:00:00.000Z', 'fecha día-mes-año');
+assert.match(current.rows[2].notes, /Estado en la planilla al entrar: Propuesta enviada/);
+assert.doesNotMatch(current.rows[0].notes, /CREATED/);
 
 console.log('lead-sheet-sync: mapeo de planilla OK');

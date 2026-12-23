@@ -27,6 +27,20 @@ const INDUSTRY_RULES = [
   [/instalacion|construc|mantenimiento|mantencion/, 'Construcción / Instalaciones']
 ];
 
+// Estado escrito en la planilla → etapa del CRM. Lo demás queda como Lead.
+const STAGE_BY_STATUS = new Map([
+  ['contactado', 'Contactado'],
+  ['reunion agendada', 'Reunión / Demo'],
+  ['enviar propuesta', 'Propuesta'],
+  ['propuesta enviada', 'Propuesta'],
+  ['negociacion', 'Negociación'],
+  ['ganado', 'Ganado'],
+  ['descartado', 'Perdido'],
+  ['perdido', 'Perdido']
+]);
+// Estados que pone el formulario solo; no dicen nada sobre la gestión.
+const AUTOMATIC_STATUS = new Set(['created', 'complete', 'nuevo']);
+
 // Columnas técnicas de Meta que no se copian a las notas del lead.
 const IGNORED_KEYS = new Set([
   'ad id', 'adset id', 'campaign id', 'form id', 'is organic', 'lead status', 'platform',
@@ -38,6 +52,7 @@ const IGNORED_KEYS = new Set([
 // queda como rubro y no como nombre de empresa.
 const FIELD_RULES = [
   ['external_id', (k) => k === 'id' || k === 'lead id' || k === 'leadgen id'],
+  ['status', (k) => k === 'lead status' || k === 'estado'],
   ['created_at', (k) => k === 'created time' || k === 'fecha', (k) => k.startsWith('fecha ')],
   ['industry', (k) => k === 'rubro' || k === 'industria' || k === 'industry', (k) => /\b(rubro|industria|industry|sector)\b/.test(k)],
   ['technicians', (k) => k === 'tecnicos' || k === 'dotacion', (k) => /\b(terreno|tecnicos|cuadrillas?|dotacion)\b/.test(k)],
@@ -92,6 +107,7 @@ export function normalizePhone(value) {
   const raw = cleanText(value).replace(/^p:\s*/i, '');
   const digits = raw.replace(/\D/g, '');
   if (!digits) return '';
+  if (digits.length === 12 && digits.startsWith('5609')) return '+56' + digits.slice(3);
   if (raw.startsWith('+')) return '+' + digits;
   if (digits.startsWith('00') && digits.length > 10) return '+' + digits.slice(2);
   if (digits.length === 9) return '+56' + digits;
@@ -135,8 +151,44 @@ export function chileDateTime(iso) {
 function toIso(value) {
   const text = cleanText(value);
   if (!text) return '';
-  const date = new Date(text);
+  // Los ingresos a mano traen la fecha como día-mes-año.
+  const local = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:\s+(\d{1,2}):(\d{2}))?/.exec(text);
+  const pad = (part) => String(part).padStart(2, '0');
+  const date = new Date(local
+    ? `${local[3]}-${pad(local[2])}-${pad(local[1])}T${pad(local[4] ?? 12)}:${local[5] ?? '00'}:00-03:00`
+    : text);
   return Number.isNaN(date.getTime()) ? '' : date.toISOString();
+}
+
+export function stageFromStatus(value) {
+  return STAGE_BY_STATUS.get(normalizeKey(value)) || 'Lead';
+}
+
+/**
+ * Hoja "Gestión": quién atiende a cada prospecto y en qué estado va.
+ * Devuelve una búsqueda por correo y, si no calza, por teléfono.
+ */
+export function readManagement(table) {
+  const [headers = [], ...data] = Array.isArray(table) ? table : [];
+  const keys = headers.map(normalizeKey);
+  const at = (...names) => keys.findIndex((key) => names.includes(key));
+  const cols = {
+    owner: at('responsable'),
+    email: at('mail', 'correo', 'correo electronico', 'email'),
+    phone: at('telefono', 'numero de telefono'),
+    status: at('estado')
+  };
+  const byEmail = new Map();
+  const byPhone = new Map();
+  const phoneKey = (value) => normalizePhone(value).replace(/\D/g, '').slice(-9);
+  for (const row of data) {
+    const entry = { owner: cleanText(row[cols.owner]), status: cleanText(row[cols.status]) };
+    const email = normalizeEmail(row[cols.email]).toLowerCase();
+    const phone = phoneKey(row[cols.phone]);
+    if (email) byEmail.set(email, entry);
+    if (phone.length >= 8) byPhone.set(phone, entry);
+  }
+  return (email, phone) => byEmail.get(String(email).toLowerCase()) || byPhone.get(phoneKey(phone)) || null;
 }
 
 /** CSV (RFC 4180) → arreglo de filas. Soporta comillas, comas y saltos de línea dentro de celdas. */
@@ -206,11 +258,13 @@ export function detectColumns(headers) {
 
 /**
  * Filas de la planilla (la primera trae los encabezados) → leads listos para
- * lead_sheet_import(). Omite filas sin id y leads de prueba de Meta, y entrega
- * los leads ordenados por fecha de llegada (así el turno rotativo sigue ese orden).
+ * lead_sheet_import(). Omite leads de prueba de Meta y filas sin id, correo ni
+ * teléfono, y entrega los leads ordenados por fecha de llegada (así el turno
+ * rotativo sigue ese orden). `management` es la hoja "Gestión", si existe.
  */
-export function mapSheetRows(table, { sourceLabel = 'Meta Ads' } = {}) {
+export function mapSheetRows(table, { sourceLabel = 'Meta Ads', management } = {}) {
   const [headers = [], ...data] = Array.isArray(table) ? table : [];
+  const managedBy = readManagement(management);
   const cols = detectColumns(headers);
   const cell = (row, index) => (Number.isInteger(index) && index >= 0 ? cleanText(row[index]) : '');
   const skipped = { withoutId: 0, test: 0 };
@@ -221,11 +275,21 @@ export function mapSheetRows(table, { sourceLabel = 'Meta Ads' } = {}) {
       skipped.test += 1;
       return;
     }
-    const externalId = cell(row, cols.external_id);
+    const email = normalizeEmail(cell(row, cols.email));
+    const phone = normalizePhone(cell(row, cols.phone));
+    let externalId = cell(row, cols.external_id);
+    // Los ingresos a mano no traen un id propio ("Ingreso manual" se repite):
+    // se identifican por correo o teléfono.
+    if (!externalId || /\s/.test(externalId)) {
+      const who = email.toLowerCase() || phone;
+      externalId = who ? `manual:${who}` : '';
+    }
     if (!externalId) {
       skipped.withoutId += 1;
       return;
     }
+    const managed = managedBy(email, phone);
+    const status = managed?.status || cell(row, cols.status);
 
     const createdAt = toIso(cell(row, cols.created_at));
     const industryAnswer = prettyAnswer(cell(row, cols.industry));
@@ -250,6 +314,7 @@ export function mapSheetRows(table, { sourceLabel = 'Meta Ads' } = {}) {
       [campaign && `Campaña: ${campaign}`, ad && `Anuncio: ${ad}`].filter(Boolean).join(' · '),
       industryAnswer && `Rubro declarado: ${industryAnswer}`,
       technicians && `Personas en terreno: ${technicians}`,
+      status && !AUTOMATIC_STATUS.has(normalizeKey(status)) && `Estado en la planilla al entrar: ${status}`,
       ...extras
     ]
       .filter(Boolean)
@@ -272,8 +337,10 @@ export function mapSheetRows(table, { sourceLabel = 'Meta Ads' } = {}) {
         company: cell(row, cols.company),
         contact: cell(row, cols.contact),
         role: cell(row, cols.role),
-        email: normalizeEmail(cell(row, cols.email)),
-        phone: normalizePhone(cell(row, cols.phone)),
+        email,
+        phone,
+        stage: stageFromStatus(status),
+        responsable: managed?.owner || '',
         industry: industryAnswer ? mapIndustry(industryAnswer) : '',
         technicians,
         notes,
