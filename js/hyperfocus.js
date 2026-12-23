@@ -1,7 +1,8 @@
 import { INDUSTRIES, DEFAULT_PROBABILITY } from './catalog.js';
-import { isAdmin, isReadOnly, session } from './auth.js';
+import { isAdmin, isReadOnly, isSuper, session } from './auth.js';
 import {
   getLead,
+  addTemplate,
   state as crmState
 } from './store.js';
 import { supabase } from './supabase.js';
@@ -31,7 +32,7 @@ import {
 const HF_TYPES = [
   { id: 'prospecting', label: 'Prospección nueva' },
   { id: 'reactivation', label: 'Reactivación' },
-  { id: 'remarketing', label: 'Remarketing' },
+  { id: 'remarketing', label: 'Reactivación' },
   { id: 'recovery', label: 'Recuperar no contactados' }
 ];
 
@@ -88,7 +89,8 @@ const state = {
   campaigns: [],
   stats: {},
   hydrated: false,
-  schemaReady: true
+  schemaReady: true,
+  teamMembers: []
 };
 
 const listeners = new Set();
@@ -100,6 +102,16 @@ let realtimeTimer = null;
 let hydrateGeneration = 0;
 let discardedGeneration = 0;
 let uiBound = false;
+let renameCampaignSaving = false;
+let teamRequest = null;
+let teamRequestGeneration = 0;
+let distributionBusy = false;
+
+// Consulta transversal de campañas: solo superadmin y sin alterar asignaciones.
+// El servidor filtra; nunca descargamos toda la base al dispositivo.
+const globalLookup = { query: '', rows: [], loading: false, searched: false, hasMore: false, error: '' };
+let globalLookupTimer = null;
+let globalLookupGeneration = 0;
 
 const importDraft = {
   file: null,
@@ -130,7 +142,8 @@ const focus = {
   noteDraft: '',
   editingCompany: false,
   savingCompany: false,
-  companyDraft: ''
+  companyDraft: '',
+  messageDraft: null
 };
 
 const q = (sel, root = document) => root.querySelector(sel);
@@ -182,6 +195,7 @@ function fromDbRecord(r) {
     city: r.city || '',
     address: r.address || '',
     website: r.website || '',
+    assignedTo: r.assigned_to || '',
     contacts: Array.isArray(r.contacts) ? r.contacts : [],
     rawData: r.raw_data || {},
     existingLeadId: r.existing_lead_id || '',
@@ -276,8 +290,14 @@ export function stopRealtime() {
 export function clearLocal() {
   hydrateGeneration += 1;
   discardedGeneration += 1;
+  globalLookupGeneration += 1;
+  clearTimeout(globalLookupTimer);
+  Object.assign(globalLookup, { query: '', rows: [], loading: false, searched: false, hasMore: false, error: '' });
   state.campaigns = [];
   state.stats = {};
+  state.teamMembers = [];
+  teamRequest = null;
+  teamRequestGeneration += 1;
   state.hydrated = false;
   focus.campaignId = '';
   focus.queue = [];
@@ -296,6 +316,242 @@ function progressPct(stats) {
 
 function canDeleteCampaign(c) {
   return isAdmin() || c.createdBy === session.user?.id;
+}
+
+
+/* Una campaña, varios responsables; "assigned_to" persiste y "claimed_by" es temporal. */
+async function fetchTeamMembers() {
+  if (state.teamMembers.length) return state.teamMembers;
+  const generation = teamRequestGeneration;
+  const userId = session.user?.id;
+  if (teamRequest) return teamRequest;
+  teamRequest = (async () => {
+    const { data, error } = await supabase.rpc('hyperfocus_team_members');
+    if (error) throw error;
+    if (generation !== teamRequestGeneration || userId !== session.user?.id) return [];
+    state.teamMembers = (data || []).map(m => ({
+      id: m.user_id, name: m.display_name || 'Usuario CRM', role: m.user_role || 'comercial'
+    }));
+    return state.teamMembers;
+  })();
+  try { return await teamRequest; }
+  finally { teamRequest = null; }
+}
+
+function teamCheckboxes(containerId, initial = []) {
+  const root = byId(containerId);
+  if (!root) return;
+  if (!state.teamMembers.length) {
+    root.innerHTML = '<p class="muted">Equipo no disponible. Puedes crear una campaña individual.</p>';
+    return;
+  }
+  const selected = new Set(initial);
+  root.innerHTML = '<div class="hf-team-picker">' + state.teamMembers.map(member =>
+    '<label class="hf-team-option"><input type="checkbox" value="' + e(member.id) + '" ' +
+    (selected.has(member.id) ? 'checked' : '') + '><span><strong>' + e(member.name) +
+    '</strong><small>' + e(member.role) + '</small></span></label>'
+  ).join('') + '</div>';
+}
+
+function selectedTeamIds(containerId) {
+  return qa('input[type="checkbox"]:checked', byId(containerId))
+    .map(el => el.value).filter(id => state.teamMembers.some(m => m.id === id));
+}
+
+async function loadCreationTeamPicker(containerId, dialogId) {
+  const dialog = byId(dialogId), root = byId(containerId);
+  if (!root || !dialog) return;
+  root.innerHTML = '<p class="muted">Buscando usuarios del CRM…</p>';
+  try {
+    await fetchTeamMembers();
+    if (dialog.open) teamCheckboxes(containerId);
+  } catch (err) {
+    console.error('Equipo Híper Foco no disponible', err);
+    if (dialog.open) root.innerHTML = '<p class="muted">Equipo no disponible. Guarda la campaña y repártela más adelante.</p>';
+  }
+}
+
+async function distributeCampaign(campaignId, users) {
+  if (!users.length) return null;
+  const { data, error } = await supabase.rpc('hyperfocus_distribute_campaign', {
+    p_campaign_id: campaignId, p_assignees: users
+  });
+  if (error) throw error;
+  return data;
+}
+
+function renderDistributionOverview(overview) {
+  const root = byId('hfTeamOverview');
+  if (!root) return;
+  const members = overview?.members || [];
+  root.innerHTML = members.length ? '<div class="hf-team-stats">' + members.map(m => {
+    const done = Number(m.converted || 0) + Number(m.remarketing || 0) + Number(m.discarded || 0);
+    const total = Number(m.total || 0);
+    const pct = total ? Math.round(100 * done / total) : 0;
+    return '<article class="hf-team-stat"><div><strong>' + e(m.display_name || 'Sin asignar') +
+      '</strong><b>' + pct + '%</b></div><div class="hf-progress"><span style="width:' + pct +
+      '%"></span></div><small>' + done + ' gestionados / ' + total + ' asignados · ' +
+      Number(m.pending || 0) + ' pendientes · ' + Number(m.retry || 0) + ' reintentos</small></article>';
+  }).join('') + '</div>' : '<p class="muted">Esta campaña no tiene registros para repartir.</p>';
+}
+
+async function openTeamCampaignDialog(id) {
+  const campaign = campaignOf(id), dialog = byId('hfTeamCampaignDialog');
+  if (!campaign || !dialog || distributionBusy) return;
+  dialog.dataset.campaignId = id;
+  const manager = !isReadOnly() && canDeleteCampaign(campaign);
+  byId('hfTeamCampaignTitle').textContent = campaign.name;
+  byId('hfTeamFormControls').hidden = !manager;
+  byId('hfTeamOverview').innerHTML = '<p class="muted">Cargando avance por usuario…</p>';
+  dialog.showModal();
+  try {
+    const [overview] = await Promise.all([
+      supabase.rpc('hyperfocus_assignment_overview', { p_campaign_id: id }),
+      manager ? fetchTeamMembers() : Promise.resolve([])
+    ]);
+    if (!dialog.open || dialog.dataset.campaignId !== id) return;
+    if (overview.error) throw overview.error;
+    renderDistributionOverview(overview.data);
+    if (manager) teamCheckboxes('hfTeamRepartitionUsers',
+      (overview.data?.members || []).map(m => m.user_id).filter(Boolean));
+  } catch (err) {
+    console.error('Error al cargar el avance Híper Foco', err);
+    if (dialog.open) byId('hfTeamOverview').innerHTML = '<p class="muted">No se pudo consultar el equipo. Intenta nuevamente.</p>';
+  }
+}
+
+async function saveTeamDistribution(ev) {
+  ev.preventDefault();
+  if (distributionBusy) return;
+  const dialog = byId('hfTeamCampaignDialog');
+  const campaign = campaignOf(dialog?.dataset.campaignId);
+  if (!dialog?.open || !campaign || isReadOnly() || !canDeleteCampaign(campaign)) return;
+  const users = selectedTeamIds('hfTeamRepartitionUsers');
+  if (!users.length) return toast('Selecciona al menos un usuario.', 'error');
+  const button = byId('hfConfirmTeamDistribution');
+  distributionBusy = true;
+  if (button) { button.disabled = true; button.textContent = 'Repartiendo…'; }
+  try {
+    const distribution = await distributeCampaign(campaign.id, users);
+    const overview = await supabase.rpc('hyperfocus_assignment_overview', { p_campaign_id: campaign.id });
+    if (overview.error) throw overview.error;
+    if (dialog.open) renderDistributionOverview(overview.data);
+    await hydrate();
+    toast('Campaña compartida: ' + Number(distribution?.distributed || 0) +
+      ' registros distribuidos. Se conservaron las gestiones y reservas activas.');
+  } catch (err) {
+    console.error('No se pudo repartir Híper Foco', err);
+    toast(err.message || 'No se pudo distribuir la campaña.', 'error');
+  } finally {
+    distributionBusy = false;
+    if (button) { button.disabled = false; button.textContent = 'Repartir pendientes'; }
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Búsqueda global (solo superadmin)                                           */
+/* -------------------------------------------------------------------------- */
+
+function lookupResultsHtml() {
+  if (!isSuper()) return '';
+  if (globalLookup.loading) return '<p class="muted" role="status">Buscando en todas las campañas…</p>';
+  if (globalLookup.error) return `<p class="import-error" role="alert">${e(globalLookup.error)}</p>`;
+  if (!globalLookup.searched) return '<p class="muted">Escribe al menos dos caracteres. Se revisan todas las campañas, incluso registros asignados a otros usuarios, sin asignar o ya gestionados.</p>';
+  if (!globalLookup.rows.length) return '<p class="muted" role="status">No se encontraron coincidencias en las bases de Híper Foco.</p>';
+
+  const rows = globalLookup.rows.map((record) => {
+    const status = STATUS_LABEL[record.record_status] || record.record_status || 'Sin estado';
+    const assigned = Boolean(record.assigned_to);
+    const meta = [
+      record.rut ? `RUT ${record.rut}` : '',
+      `Campaña: ${record.campaign_name || 'Sin nombre'}`,
+      record.row_number ? `Fila ${record.row_number}` : ''
+    ].filter(Boolean).map(e).join(' · ');
+    return `<div class="hf-lookup-result">
+      <div class="hf-lookup-details">
+        <strong>${e(record.company || 'Empresa sin nombre')}</strong>
+        <small>${meta}</small>
+      </div>
+      <div class="hf-lookup-tags">
+        <span class="badge">${e(status)}</span>
+        <span class="hf-lookup-assigned ${assigned ? 'is-assigned' : 'is-unassigned'}">${assigned ? 'Asignada: ' + e(record.assigned_name || 'Usuario') : 'Sin asignar'}</span>
+        ${record.is_in_crm ? '<span class="badge">Vinculada al CRM</span>' : ''}
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="hf-lookup-count" role="status">${globalLookup.rows.length} coincidencia(s)${globalLookup.hasMore ? ' de más de 50. Especifica mejor la búsqueda para ver las restantes.' : ' en Híper Foco'}.</div>
+    <div class="hf-lookup-results">${rows}</div>`;
+}
+
+function renderLookupResults() {
+  const root = byId('hfSuperLookupResults');
+  if (root && isSuper()) root.innerHTML = lookupResultsHtml();
+}
+
+function globalLookupHtml() {
+  if (!isSuper()) return '';
+  return `<section class="card hf-super-lookup" aria-label="Buscador global Híper Foco">
+    <div class="hf-super-lookup-heading">
+      <div>
+        <h3>Buscar empresas en Híper Foco</h3>
+        <p>Consulta global exclusiva para superadmin · Solo lectura</p>
+      </div>
+    </div>
+    <form id="hfSuperLookupForm" class="hf-super-lookup-form" role="search">
+      <label for="hfSuperLookupInput">Empresa o RUT</label>
+      <div class="hf-super-lookup-controls">
+        <input id="hfSuperLookupInput" type="search" placeholder="Nombre de empresa o RUT" autocomplete="off"
+          maxlength="100" value="${e(globalLookup.query)}" aria-controls="hfSuperLookupResults">
+        <button class="primary-btn" type="submit">Buscar</button>
+        <button id="hfSuperLookupClear" class="ghost-btn" type="button">Limpiar</button>
+      </div>
+    </form>
+    <div id="hfSuperLookupResults" class="hf-super-lookup-body" aria-live="polite">
+      ${lookupResultsHtml()}
+    </div>
+  </section>`;
+}
+
+async function runGlobalLookup() {
+  if (!isSuper()) return;
+  clearTimeout(globalLookupTimer);
+  const query = clean(globalLookup.query);
+  const generation = ++globalLookupGeneration;
+  if (query.length < 2) {
+    Object.assign(globalLookup, { rows: [], loading: false, searched: false, hasMore: false, error: '' });
+    renderLookupResults();
+    return;
+  }
+  globalLookup.loading = true;
+  globalLookup.error = '';
+  renderLookupResults();
+  try {
+    const { data, error } = await supabase.rpc('hyperfocus_super_search', { p_query: query });
+    if (generation !== globalLookupGeneration || !isSuper()) return;
+    if (error) throw error;
+    const rows = Array.isArray(data) ? data : [];
+    Object.assign(globalLookup, {
+      rows: rows.slice(0, 50), hasMore: rows.length > 50,
+      searched: true, loading: false, error: ''
+    });
+  } catch (err) {
+    if (generation !== globalLookupGeneration || !isSuper()) return;
+    console.error('Error buscando empresas en Híper Foco', err);
+    Object.assign(globalLookup, {
+      rows: [], hasMore: false, searched: false, loading: false,
+      error: 'No se pudo realizar la búsqueda. Vuelve a intentarlo.'
+    });
+  }
+  renderLookupResults();
+}
+
+function clearGlobalLookup() {
+  globalLookupGeneration += 1;
+  clearTimeout(globalLookupTimer);
+  Object.assign(globalLookup, { query: '', rows: [], loading: false, searched: false, hasMore: false, error: '' });
+  const input = byId('hfSuperLookupInput');
+  if (input) { input.value = ''; input.focus(); }
+  renderLookupResults();
 }
 
 export function renderHyperFocus() {
@@ -321,6 +577,8 @@ export function renderHyperFocus() {
       ${writable ? `<div class="button-row"><button class="ghost-btn" data-hf-action="new-crm-campaign">+ Desde CRM</button><button class="primary-btn" data-hf-action="new-campaign">+ Importar base</button></div>` : ''}
     </section>
 
+    ${globalLookupHtml()}
+
     ${
       campaigns.length
         ? `<div class="hf-campaign-grid">${campaigns.map(renderCampaignCard).join('')}</div>`
@@ -332,7 +590,7 @@ export function renderHyperFocus() {
 
     <div class="hf-principle">
       <strong>Base importada → Híper Foco → Gestión → CRM</strong>
-      <span>Solo los registros calificados pasan a Leads, Pipeline o Remarketing.</span>
+      <span>Solo los registros calificados pasan a Prospectos, Embudo o Reactivación.</span>
     </div>`;
 }
 
@@ -346,12 +604,14 @@ function renderCampaignCard(c) {
   const done = s.converted + s.remarketing + s.discarded;
   const pct = progressPct(s);
   const writable = !isReadOnly();
+  const isMemberView = c.options?.collaborative && !canDeleteCampaign(c);
   const availableLabel = s.availableNow ? `${s.availableNow} disponibles ahora` : s.retry ? `${s.retry} reintentos programados` : 'Sin pendientes disponibles';
 
   return `<article class="card hf-campaign-card">
     <div class="hf-campaign-top">
       <div>
         <span class="badge">${e(HF_TYPE_LABEL[c.type] || c.type)}</span>
+        ${c.options?.collaborative ? '<span class="badge hf-team-badge">Compartida</span>' : ''}
         <h3>${breakable(c.name)}</h3>
         <p>${breakable(c.filename || 'Base importada')}${c.sheet ? ` · ${e(c.sheet)}` : ''}</p>
       </div>
@@ -359,10 +619,10 @@ function renderCampaignCard(c) {
     </div>
     <div class="hf-progress"><span style="width:${pct}%"></span></div>
     <div class="hf-card-stats">
-      <div><strong>${s.total}</strong><span>Total</span></div>
+      <div><strong>${s.total}</strong><span>${isMemberView ? 'Mis registros' : 'Total'}</span></div>
       <div><strong>${s.pending + s.retry}</strong><span>Por gestionar</span></div>
       <div><strong>${s.converted}</strong><span>Prospectos</span></div>
-      <div><strong>${s.remarketing}</strong><span>Remarketing</span></div>
+      <div><strong>${s.remarketing}</strong><span>Reactivación</span></div>
       ${s.discarded
         ? `<button type="button" class="hf-stat-link" data-hf-action="open-discarded" data-id="${e(c.id)}" title="Ver los registros descartados">
              <strong>${s.discarded}</strong><span>Descartados ›</span>
@@ -372,7 +632,9 @@ function renderCampaignCard(c) {
     <div class="hf-campaign-foot">
       <div><strong>${e(availableLabel)}</strong><span>${done} cerrados · ${s.touched} tocados</span></div>
       <div class="button-row">
-        ${writable && (s.pending + s.retry) ? `<button class="primary-btn" data-hf-action="start-session" data-id="${e(c.id)}">${s.touched ? 'Continuar' : 'Iniciar'} Híper Foco</button>` : ''}
+        ${writable && s.availableNow ? `<button class="primary-btn" data-hf-action="start-session" data-id="${e(c.id)}">${s.touched ? 'Continuar' : 'Iniciar'} Híper Foco</button>` : ''}
+        ${(canDeleteCampaign(c) || c.options?.collaborative) ? `<button type="button" class="small-btn hf-team-btn" data-hf-action="team-campaign" data-id="${e(c.id)}">${canDeleteCampaign(c) ? '♧ Repartir equipo' : '♧ Avance del equipo'}</button>` : ''}
+        ${writable && canDeleteCampaign(c) ? `<button type="button" class="small-btn hf-rename-btn" data-hf-action="rename-campaign" data-id="${e(c.id)}" aria-label="Renombrar campaña ${e(c.name)}">✎ Renombrar</button>` : ''}
         ${canDeleteCampaign(c) ? `<button class="small-btn danger" data-hf-action="delete-campaign" data-id="${e(c.id)}">Eliminar</button>` : ''}
       </div>
     </div>
@@ -466,6 +728,7 @@ function openCrmCampaignDialog() {
   byId('hfCrmWithChannel').checked = true;
   renderCrmCampaignPreview();
   byId('hfCrmCampaignDialog')?.showModal();
+  loadCreationTeamPicker('hfCrmCampaignTeam', 'hfCrmCampaignDialog');
 }
 
 function crmLeadContacts(lead) {
@@ -519,6 +782,7 @@ async function createCampaignFromCrm(event) {
   const name = byId('hfCrmCampaignName')?.value.trim() || '';
   if (!name) return toast('Ponle un nombre a la campaña.', 'error');
   const selected = filteredCrmLeads();
+  const team = selectedTeamIds('hfCrmCampaignTeam');
   if (!selected.length) return toast('No hay oportunidades para crear esta campaña.', 'error');
   btn.disabled = true;
   let campaign = null;
@@ -547,6 +811,7 @@ async function createCampaignFromCrm(event) {
       const error = batchError || (insertedRows?.length !== batch.length ? new Error('El servidor no confirmó todos los registros del lote.') : null);
       if (error) throw error;
     }
+    if (team.length) await distributeCampaign(campaign.id, team);
     byId('hfCrmCampaignDialog')?.close();
     await hydrate();
     const skipped = selected.length - leads.length;
@@ -658,9 +923,10 @@ function openImportDialog() {
   resetImportDraft();
   applyCampaignTypeDefaults();
   byId('hfImportDialog')?.showModal();
+  loadCreationTeamPicker('hfImportCampaignTeam', 'hfImportDialog');
 }
 
-async function ensureXlsx() {
+export async function ensureXlsx() {
   if (window.XLSX) return window.XLSX;
   const sources = [
     'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
@@ -1212,7 +1478,7 @@ function refreshImportAnalysis() {
       <div><strong>${a.unique.toLocaleString('es-CL')}</strong><span>Empresas únicas</span></div>
       <div><strong>${a.existing.toLocaleString('es-CL')}</strong><span>Ya existen en CRM</span></div>
       <div><strong>${a.blocked.toLocaleString('es-CL')}</strong><span>“No contactar”</span></div>
-      <div><strong>${a.noChannel.toLocaleString('es-CL')}</strong><span>Sin teléfono/email</span></div>
+      <div><strong>${a.noChannel.toLocaleString('es-CL')}</strong><span>Sin teléfono o correo</span></div>
       <div><strong>${a.actionable.toLocaleString('es-CL')}</strong><span>Entrarán a la cola</span></div>
     </div>
     ${a.consolidated ? `<p class="muted">${a.consolidated.toLocaleString('es-CL')} fila(s) repetidas se consolidarán para no gestionar la misma empresa dos veces.</p>` : ''}
@@ -1250,6 +1516,7 @@ async function createCampaignFromImport(event) {
   if (!records.length) return toast('No quedaron registros para importar con estos filtros.', 'error');
 
   const campaign = campaignPayload();
+  const team = selectedTeamIds('hfImportCampaignTeam');
   campaign.source_meta = {
     headers: importDraft.headers,
     source_rows: summary.sourceRows,
@@ -1287,6 +1554,7 @@ async function createCampaignFromImport(event) {
       progressFill.style.width = `${pct}%`;
     }
 
+    if (team.length) await distributeCampaign(campaign.id, team);
     progressText.textContent = 'Campaña lista.';
     progressFill.style.width = '100%';
     byId('hfImportDialog').close();
@@ -1401,6 +1669,69 @@ function renderDiscarded() {
     </div>`;
 }
 
+function openRenameCampaignDialog(id) {
+  const campaign = campaignOf(id);
+  if (!campaign || isReadOnly() || !canDeleteCampaign(campaign)) {
+    return toast('No tienes permiso para renombrar esta campaña.', 'error');
+  }
+  const dialog = byId('hfRenameCampaignDialog');
+  const input = byId('hfRenameCampaignName');
+  if (!dialog || !input || renameCampaignSaving) return;
+  dialog.dataset.campaignId = campaign.id;
+  input.value = campaign.name;
+  dialog.showModal();
+  input.focus();
+  input.select();
+}
+
+async function saveRenamedCampaign(event) {
+  event.preventDefault();
+  if (renameCampaignSaving) return;
+  const dialog = byId('hfRenameCampaignDialog');
+  const input = byId('hfRenameCampaignName');
+  const campaign = campaignOf(dialog?.dataset.campaignId);
+  if (!dialog?.open || !input || !campaign || isReadOnly() || !canDeleteCampaign(campaign)) {
+    return toast('No tienes permiso para renombrar esta campaña.', 'error');
+  }
+  const name = clean(input.value);
+  if (!name) return toast('Escribe un nombre para la campaña.', 'error');
+  if (name.length > 120) return toast('El nombre no puede superar los 120 caracteres.', 'error');
+  if (name === campaign.name) {
+    dialog.close();
+    return;
+  }
+
+  const save = byId('hfSaveCampaignName');
+  const cancel = byId('hfCancelCampaignName');
+  const close = dialog.querySelector('[data-close-hf="hfRenameCampaignDialog"]');
+  renameCampaignSaving = true;
+  for (const el of [save, cancel, close]) if (el) el.disabled = true;
+  if (save) save.textContent = 'Guardando…';
+  try {
+    // Solo actualizamos el nombre: ID, contactos, registros, estados e historial permanecen intactos.
+    const { data, error } = await supabase.from('hyperfocus_campaigns')
+      .update({ name, updated_at: nowISO() })
+      .eq('id', campaign.id)
+      .select('id,name,updated_at')
+      .maybeSingle();
+    if (error) throw error;
+    if (!data?.id) throw new Error('No se confirmó el cambio de nombre. Revisa los permisos o vuelve a intentarlo.');
+    campaign.name = data.name;
+    campaign.updatedAt = data.updated_at;
+    state.campaigns.sort((a,b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    dialog.close();
+    notify();
+    toast('Nombre de la campaña actualizado.');
+  } catch (err) {
+    console.error('No se pudo renombrar la campaña Híper Foco', err);
+    toast(err.message || 'No se pudo cambiar el nombre de la campaña.', 'error');
+  } finally {
+    renameCampaignSaving = false;
+    for (const el of [save, cancel, close]) if (el) el.disabled = false;
+    if (save) save.textContent = 'Guardar nombre';
+  }
+}
+
 async function deleteCampaign(id) {
   const campaign = campaignOf(id);
   if (!campaign || !canDeleteCampaign(campaign)) return;
@@ -1506,7 +1837,8 @@ async function openSession(campaignId) {
     loading: true,
     messageOpened: false,
     attemptStarted: false,
-    phoneSlot: 'primary'
+    phoneSlot: 'primary',
+    messageDraft: null
   });
   byId('hfSessionDialog').showModal();
   renderSession();
@@ -1536,6 +1868,7 @@ async function takeNextRecord() {
     focus.editingCompany = false;
     focus.savingCompany = false;
     focus.companyDraft = '';
+    focus.messageDraft = null;
     focus.phoneSlot = preferredPhoneSlot(selectedContact());
   } finally {
     // También al fallar el claim: evita dejar la sesión bloqueada eternamente
@@ -1724,7 +2057,7 @@ async function saveNote() {
   try {
     focus.noteDraft = '';
     if (box) box.value = '';
-    await saveAttemptAndPatch({ notes: mergeNotes(record, text) }, `Observación: ${text}`);
+    await updateRecord(record, { notes: mergeNotes(record, text) });
     renderSession();
     toast('Observación guardada.');
   } catch (err) {
@@ -1859,6 +2192,7 @@ function renderPhase(record, contact) {
     case 'failed-route': return renderFailedRoute(record, contact);
     case 'convert': return renderConvert(record, contact);
     case 'send-info': return renderSendInfo(record, contact);
+    case 'message-compose': return renderMessageCompose(record, contact);
     case 'retry': return renderRetry(record, contact);
     case 'meeting': return renderMeeting(record, contact);
     case 'disposition': return renderDisposition(record, contact);
@@ -1879,9 +2213,9 @@ function renderReady(record, contact) {
     ${contact ? `<div class="hf-channel-actions">
       <button class="hf-call-btn" data-hf-action="open-channel" data-channel="call" ${canCall ? '' : 'disabled'}><strong>📞 Llamar</strong><span>${e(phone || 'Sin teléfono')}${focus.phoneSlot === 'alt' ? ' · alternativo' : ''}</span></button>
       <button class="hf-channel-btn" data-hf-action="open-channel" data-channel="whatsapp" ${canWhatsApp ? '' : 'disabled'}>WhatsApp</button>
-      <button class="hf-channel-btn" data-hf-action="open-channel" data-channel="email" ${canEmail ? '' : 'disabled'}>Correo</button>
+      <button class="hf-channel-btn" data-hf-action="open-channel" data-channel="email" ${canEmail ? '' : 'disabled'}>Correo con plantilla</button>
     </div>` : `<button class="primary-btn" data-hf-action="show-referral">Agregar contacto</button>`}
-    ${record.nextRetryAt ? `<div class="hf-last-note">Reintento programado: ${e(fmtDateTime(record.nextRetryAt))}</div>` : ''}
+    ${record.nextRetryAt ? `<div class="hf-last-note">Reintento programado: ${e(fmtDateTime(record.nextRetryAt))}${record.notes ? `<br>${e(record.notes.split('\n').filter(line=>line.includes('Próxima gestión:')).at(-1)?.split('Próxima gestión: ')[1] || '')}` : ''}</div>` : ''}
   </div>`;
 }
 
@@ -1934,18 +2268,22 @@ function renderFailedRoute(record, contact) {
   const otherPhoneInvalid = otherPhoneSlot === 'alt' ? contact?.invalidPhoneAlt : contact?.invalidPhone;
   const canTryOtherPhone = Boolean(otherPhone && !otherPhoneInvalid);
   const showWhatsapp = phone && focus.contactResult !== 'wrong_number' && focus.selectedChannel !== 'whatsapp';
+  const showEmail = Boolean(contact?.email);
   return `<div class="hf-action-step">
     <span class="hf-step-label">${e(title)}</span>
     <h3>¿Qué hacemos ahora?</h3>
     ${alt ? `<div class="hf-suggestion"><span>Tenemos otra opción</span><strong>${e(alt.name)}</strong><small>${e(alt.role || alt.phone || alt.email || '')}</small><button class="primary-btn" data-hf-action="try-alternative" data-contact="${e(alt.id)}">Probar con ${e(firstName(alt.name))}</button></div>` : ''}
     <div class="hf-route-actions">
       ${canTryOtherPhone ? `<button class="ghost-btn" data-hf-action="try-alt-phone" data-phone-slot="${otherPhoneSlot}">Probar ${otherPhoneSlot === 'alt' ? 'teléfono alternativo' : 'teléfono principal'}</button>` : ''}
-      ${showWhatsapp ? '<button class="ghost-btn" data-hf-action="send-after-fail">Enviar WhatsApp</button>' : ''}
+      ${showWhatsapp ? '<button class="ghost-btn" data-hf-action="compose-message" data-channel="whatsapp">Enviar WhatsApp con plantilla</button>' : ''}
+      ${showEmail ? '<button class="primary-btn" data-hf-action="compose-message" data-channel="email">Enviar correo con plantilla</button>' : '<button class="ghost-btn" data-hf-action="show-referral">Agregar correo / contacto</button>'}
       <button class="ghost-btn" data-hf-action="open-retry">Reintentar después</button>
       <button class="ghost-btn" data-hf-action="show-referral">Agregar / corregir contacto</button>
-      <button class="ghost-btn" data-hf-action="open-disposition" data-mode="remarketing">Pasar a remarketing</button>
+      <button class="ghost-btn" data-hf-action="open-disposition" data-mode="remarketing">Pasar a reactivación</button>
       <button class="danger-btn" data-hf-action="open-disposition" data-mode="discard">Descartar</button>
     </div>
+    <button class="link-btn hf-back" data-hf-action="back-contact-result">← Volver al resultado</button>
+    <button class="link-btn hf-back" data-hf-action="back-ready">← Volver a acciones (registrar intento)</button>
   </div>`;
 }
 
@@ -1955,7 +2293,7 @@ function renderConvert(record, contact) {
     <h3>Guardar como prospecto</h3>
     <p>La empresa recién ahora entrará al CRM. Los datos de esta base quedarán asociados al origen Híper Foco.</p>
     <label>Próximo paso
-      <select id="hfConvertNextType"><option value="">Sin tarea por ahora</option><option>Llamada</option><option>WhatsApp</option><option>Correo</option></select>
+      <select id="hfConvertNextType"><option value="">Sin tarea por ahora</option><option>Llamada</option><option>WhatsApp</option><option>Correo</option><option>Reunión</option><option>Otra</option></select>
     </label>
     <label>Nota de seguimiento<input id="hfConvertNote" placeholder="Ej. Enviar demo y validar cantidad de técnicos" /></label>
     <label>Fecha<input id="hfConvertDate" type="date" /></label>
@@ -1971,24 +2309,172 @@ function defaultInfoMessage(record, contact) {
 }
 
 function renderSendInfo(record, contact) {
-  const message = byId('hfInfoMessage')?.value || defaultInfoMessage(record, contact);
-  const canWa = Boolean(activePhone(contact));
-  const canEmail = Boolean(contact?.email);
   return `<div class="hf-action-step">
     <span class="hf-step-label">Enviar información</span>
-    <h3>Envíalo sin salir del flujo</h3>
-    <label>Mensaje<textarea id="hfInfoMessage" rows="7">${e(message)}</textarea></label>
-    <div class="button-row">
-      <button class="primary-btn" data-hf-action="send-info-channel" data-channel="whatsapp" ${canWa ? '' : 'disabled'}>Abrir WhatsApp</button>
-      <button class="ghost-btn" data-hf-action="send-info-channel" data-channel="email" ${canEmail ? '' : 'disabled'}>Abrir correo</button>
-    </div>
-    <div class="hf-followup-box">
-      <label>Seguimiento<input id="hfInfoFollowup" type="date" value="${e(addDaysISO(todayISO(), 3))}" /></label>
-      <button class="primary-btn" data-hf-action="finish-info" data-convert="yes">Guardar como prospecto + seguimiento →</button>
-      <button class="small-btn" data-hf-action="finish-info" data-convert="no">Mantener solo en Híper Foco</button>
+    <h3>Elige el canal</h3>
+    <p>Prepara el mensaje, confirma el envío y define la próxima gestión.</p>
+    <div class="hf-route-actions">
+      <button class="primary-btn" data-hf-action="compose-message" data-channel="email" ${contact?.email ? '' : 'disabled'}>Correo con plantilla</button>
+      <button class="ghost-btn" data-hf-action="compose-message" data-channel="whatsapp" ${activePhone(contact) ? '' : 'disabled'}>WhatsApp con plantilla</button>
+      <button class="ghost-btn" data-hf-action="show-referral">Agregar / corregir contacto</button>
     </div>
     <button class="link-btn hf-back" data-hf-action="back-commercial">← Cambiar resultado</button>
   </div>`;
+}
+
+function messageTemplates(channel) {
+  return (crmState.templates || []).filter(t => t.channel === channel || t.channel === 'both')
+    .sort((a,b) => Number(Boolean(b.ownerId)) - Number(Boolean(a.ownerId)) || a.name.localeCompare(b.name,'es'));
+}
+
+function fillFocusTemplate(text, record = focus.record, contact = selectedContact()) {
+  const lead = leadForRecord(record);
+  const discovery = lead ? crmState.discoveries?.[lead.id] || {} : {};
+  const full = contact?.name || lead?.contact || '';
+  const name = firstName(full) || 'equipo';
+  const vars = {
+    '{{nombre}}': name, '{{contacto}}': name, '{{nombreCompleto}}': full || 'equipo',
+    '{{empresa}}': record?.company || 'su empresa', '{{cargo}}': contact?.role || '',
+    '{{dolor}}': discovery.pain || 'la operación en terreno',
+    '{{modulos}}': (discovery.modules || []).join(', ') || 'órdenes de trabajo y trazabilidad',
+    '{{responsable}}': session.profile?.name || crmState.me?.name || ''
+  };
+  return Object.entries(vars).reduce((s,[key,value]) => s.split(key).join(value),String(text || ''));
+}
+
+function startMessageCompose(channel) {
+  const contact = selectedContact();
+  if (channel === 'email' && !contact?.email) return toast('Agrega un correo al contacto antes de continuar.', 'error');
+  if (channel === 'whatsapp' && !activePhone(contact)) return toast('Agrega un teléfono válido.', 'error');
+  const origin = focus.phase;
+  const contacted = origin === 'send-info' && focus.contactResult === 'contacted';
+  const failed = origin === 'failed-route';
+  const body = contacted
+    ? 'Hola {{nombre}}, soy {{responsable}}. Tal como conversamos, te comparto información sobre cómo centralizar la operación técnica y las órdenes de trabajo de {{empresa}}. Quedo atento a tus comentarios.'
+    : failed
+      ? 'Hola {{nombre}}, soy {{responsable}}. Intenté comunicarme contigo para conversar sobre la operación de {{empresa}}. ¿Podemos coordinar un breve contacto? Quedo atento.'
+      : 'Hola {{nombre}}, soy {{responsable}}. Me gustaría conversar sobre cómo apoyar la operación técnica de {{empresa}}. ¿Podemos coordinar una breve llamada? Quedo atento.';
+  focus.messageDraft = { origin, channel, templateId:'', subject:'Información — {{empresa}}', body, name:'', date:localDateTimeInput(new Date(Date.now()+3*86400000)), nextType:'Llamada', nextAction:'Consultar recepción y comentarios', opened:false, priorSaved:false, sentSaved:false, contacted };
+  focus.phase = 'message-compose';
+  renderSession();
+}
+
+function syncMessageDraft() {
+  const d = focus.messageDraft;
+  if (!d) return;
+  for (const [key,id] of Object.entries({ subject:'hfMessageSubject', body:'hfMessageBody', name:'hfMessageTemplateName', date:'hfMessageFollowup', nextType:'hfMessageNextType', nextAction:'hfMessageNextAction' })) {
+    const input = byId(id);
+    if (input) d[key] = input.value;
+  }
+}
+
+function updateMessagePreview() {
+  const d = focus.messageDraft;
+  if (!d) return;
+  const box = byId('hfMessagePreview');
+  if (box) box.textContent = (d.channel === 'email' ? fillFocusTemplate(d.subject) + '\n\n' : '') + fillFocusTemplate(d.body);
+}
+
+function renderMessageCompose(record, contact) {
+  const d = focus.messageDraft;
+  if (!d) return renderReady(record, contact);
+  const email = d.channel === 'email';
+  const templates = messageTemplates(d.channel);
+  const recipient = email ? contact?.email : activePhone(contact);
+  return `<div class="hf-action-step">
+    <span class="hf-step-label">${email ? 'Correo electrónico' : 'WhatsApp'}</span>
+    <h3>${d.sentSaved ? 'Envío registrado' : 'Preparar mensaje'}</h3>
+    <p>Para: <strong>${e(recipient || 'Sin destinatario')}</strong></p>
+    ${d.sentSaved ? '' : `
+    <label>Plantilla<select id="hfMessageTemplate">
+      <option value="">Redactar / mensaje inicial</option>
+      ${templates.map(t=>`<option value="${e(t.id)}" ${d.templateId===t.id?'selected':''}>${e(t.name)} · ${t.ownerId?'Personal':'Corporativa'}</option>`).join('')}
+    </select></label>
+    ${email ? `<label>Asunto<input id="hfMessageSubject" value="${e(d.subject)}" /></label>` : ''}
+    <label>Mensaje<textarea id="hfMessageBody" rows="8">${e(d.body)}</textarea></label>
+    <small class="muted">Variables reutilizables: {{nombre}}, {{empresa}}, {{responsable}}, {{cargo}}.</small>
+    <details class="hf-context"><summary>Vista previa con los datos reales</summary><div id="hfMessagePreview" style="white-space:pre-wrap">${e((email?fillFocusTemplate(d.subject)+'\n\n':'')+fillFocusTemplate(d.body))}</div></details>
+    <div class="hf-followup-box">
+      <label>Guardar como plantilla personal<input id="hfMessageTemplateName" value="${e(d.name)}" placeholder="Nombre de la plantilla" /></label>
+      <button class="small-btn" data-hf-action="save-message-template">Guardar plantilla personal</button>
+    </div>
+    <button class="primary-btn hf-big-action" data-hf-action="open-message-draft">${email?'Abrir correo preparado':'Abrir WhatsApp preparado'}</button>
+    <small class="muted">${d.opened?'Confirma solo si efectivamente enviaste el mensaje.':'El envío se realiza en tu aplicación de correo o WhatsApp. Abrirla no registra un envío.'}</small>`}
+    <div class="hf-followup-box">
+      <h4>Próxima gestión</h4>
+      <label>Acción<select id="hfMessageNextType">${['Llamada','Correo','WhatsApp','Reunión','Otra'].map(type=>`<option ${d.nextType===type?'selected':''}>${e(type)}</option>`).join('')}</select></label>
+      <label>Fecha y hora<input id="hfMessageFollowup" type="datetime-local" value="${e(d.date)}" /></label>
+      <label>Objetivo / tarea<input id="hfMessageNextAction" value="${e(d.nextAction)}" /></label>
+      <button class="primary-btn" data-hf-action="confirm-message" data-mode="retry" ${d.opened||d.sentSaved?'':'disabled'}>${d.sentSaved?'Agendar seguimiento y seguir →':'Confirmar envío y agendar seguimiento →'}</button>
+      ${d.contacted ? `<button class="ghost-btn" data-hf-action="confirm-message" data-mode="convert" ${d.opened||d.sentSaved?'':'disabled'}>Guardar prospecto + seguimiento</button>` : ''}
+      ${d.sentSaved ? '' : `<button class="ghost-btn" data-hf-action="confirm-message" data-mode="continue" ${d.opened?'':'disabled'}>Confirmar envío y continuar con esta empresa</button>`}
+    </div>
+    <button class="link-btn hf-back" data-hf-action="back-message">← Volver sin registrar otro envío</button>
+  </div>`;
+}
+
+async function saveMessageTemplate() {
+  syncMessageDraft();
+  const d = focus.messageDraft;
+  if (!d?.name.trim() || !d.body.trim()) return toast('Escribe el nombre y el mensaje de la plantilla.', 'error');
+  const saved = await addTemplate({name:d.name.trim(),channel:d.channel,subject:d.channel==='email'?d.subject:'',body:d.body,personal:true});
+  if (!saved) return;
+  d.templateId = saved.id;
+  d.name = '';
+  renderSession();
+  toast('Plantilla personal guardada.');
+}
+
+function openMessageDraft() {
+  syncMessageDraft();
+  const d=focus.messageDraft;
+  const contact=selectedContact();
+  if (!d?.body.trim()) return toast('Escribe el mensaje primero.', 'error');
+  if (d.channel==='email') {
+    if (!contact?.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim())) return toast('El contacto no tiene un correo válido.', 'error');
+    if (!d.subject.trim()) return toast('Escribe el asunto del correo.', 'error');
+    openExternal(`mailto:${encodeURIComponent(contact.email.trim())}?subject=${encodeURIComponent(fillFocusTemplate(d.subject))}&body=${encodeURIComponent(fillFocusTemplate(d.body))}`);
+  } else {
+    const digits=whatsappDigits(activePhone(contact));
+    if (!digits) return toast('No hay teléfono válido.', 'error');
+    window.open(`https://wa.me/${digits}?text=${encodeURIComponent(fillFocusTemplate(d.body))}`,'_blank','noopener');
+  }
+  d.opened=true;
+  renderSession();
+}
+
+async function confirmMessage(mode) {
+  syncMessageDraft();
+  const d=focus.messageDraft;
+  if (!d || (!d.opened && !d.sentSaved)) return;
+  if (mode !== 'continue' && (!d.date || !Number.isFinite(new Date(d.date).getTime()) || new Date(d.date).getTime() <= Date.now() || !d.nextAction.trim())) return toast('Indica una fecha futura y el objetivo del seguimiento.', 'error');
+  if (mode==='convert' && !d.contacted) return;
+  if (!d.priorSaved) {
+    if (focus.contactResult || focus.commercialResult) {
+      await recordAttemptOnly(COMMERCIAL_RESULTS[focus.commercialResult] || CONTACT_RESULTS[focus.contactResult] || 'Gestión previa', {invalidatePhone:focus.contactResult==='wrong_number'});
+    }
+    d.priorSaved=true;
+  }
+  focus.selectedChannel=d.channel;
+  focus.contactResult='message_sent';
+  focus.commercialResult='';
+  focus.attemptStarted=true;
+  const summary = d.channel==='email' ? 'Correo enviado · Asunto: '+fillFocusTemplate(d.subject) : 'WhatsApp enviado';
+  if (mode==='continue') {
+    await recordAttemptOnly(summary);
+    focus.contactResult='';
+    focus.commercialResult='';
+    focus.attemptStarted=false;
+    focus.messageDraft=null;
+    focus.phase='ready';
+    renderSession();
+    return toast('Envío registrado. Puedes seguir gestionando esta empresa.');
+  }
+  // El envío confirmado y su seguimiento se guardan juntos, sin una segunda interacción vacía.
+  if (mode==='convert') {
+    return finalizeConversion({stage:'Contactado',nextType:d.nextType,nextAction:d.nextAction.trim(),nextDate:d.date.slice(0,10),detail:summary+' · Seguimiento: '+d.nextType+' · '+d.nextAction.trim()});
+  }
+  return finalizeRetry({when:d.date,note:d.nextAction.trim(),nextType:d.nextType,convert:false,detailPrefix:summary});
 }
 
 function renderRetry(record, contact) {
@@ -1998,11 +2484,13 @@ function renderRetry(record, contact) {
     <h3>¿Cuándo vuelve a la cola?</h3>
     <p>Hasta esa fecha no aparecerá durante Híper Foco.</p>
     <label>Fecha y hora<input id="hfRetryAt" type="datetime-local" value="${e(localDateTimeInput(defaultDate))}" /></label>
-    <label>Nota<input id="hfRetryNote" placeholder="Ej. Contactar después de las 16:00" /></label>
+    <label>Próxima acción<select id="hfRetryType">${['Llamada','Correo','WhatsApp','Reunión','Otra'].map(t=>`<option ${t === (focus.selectedChannel==='email'?'Correo':focus.selectedChannel==='whatsapp'?'WhatsApp':'Llamada')?'selected':''}>${t}</option>`).join('')}</select></label>
+    <label>Nota<input id="hfRetryNote" placeholder="Ej. Consultar recepción de correo / contactar después de las 16:00" /></label>
     ${focus.commercialResult === 'callback' ? `
       <button class="primary-btn" data-hf-action="save-retry" data-convert="yes">Guardar como prospecto + seguimiento →</button>
       <button class="ghost-btn" data-hf-action="save-retry" data-convert="no">Mantener solo en Híper Foco</button>` : `
       <button class="primary-btn" data-hf-action="save-retry" data-convert="no">Programar reintento y seguir →</button>`}
+    <button class="link-btn hf-back" data-hf-action="back-route">← Volver</button>
   </div>`;
 }
 
@@ -2034,13 +2522,14 @@ function renderDisposition(record, contact) {
         <button class="danger-btn" data-hf-action="discard-record">Descartar y seguir →</button>
       </section>
       <section>
-        <strong>Remarketing</strong>
+        <strong>Reactivación</strong>
         <p>Es un “no por ahora”: se guarda en el CRM para retomarlo.</p>
         <label>Motivo<select id="hfRemarketingReason">${REMARKETING_REASONS.map((x) => `<option ${x === remarketingDefault ? 'selected' : ''}>${e(x)}</option>`).join('')}</select></label>
         <label>Retomar<input id="hfRemarketingDate" type="date" value="${e(addDaysISO(todayISO(), 30))}" /></label>
-        <button class="primary-btn" data-hf-action="remarketing-record">Guardar en Remarketing →</button>
+        <button class="primary-btn" data-hf-action="remarketing-record">Guardar en Reactivación →</button>
       </section>
     </div>
+    <button class="link-btn hf-back" data-hf-action="back-route">← Volver</button>
   </div>`;
 }
 
@@ -2234,6 +2723,7 @@ async function saveAttemptAndPatch(patch, detail, crmConversion = null) {
   statTransition(record.campaignId, oldStatus, nextPatch.status || oldStatus, { touched: firstTouch });
   focus.attemptStarted = false;
   focus.noteDraft = '';
+  if (byId('hfRecordNote')) byId('hfRecordNote').value = '';
 }
 
 async function recordAttemptOnly(detail, { invalidatePhone = false } = {}) {
@@ -2406,16 +2896,16 @@ async function finalizeConversion({ stage = 'Contactado', nextType = '', nextAct
   }
 }
 
-async function finalizeRetry({ when, note = '', convert = false } = {}) {
+async function finalizeRetry({ when, note = '', nextType = 'Llamada', convert = false, detailPrefix = '' } = {}) {
   const record = focus.record;
   if (!record) return;
-  if (!when) return toast('Elige cuándo reintentar.', 'error');
+  if (!when || !Number.isFinite(new Date(when).getTime()) || new Date(when).getTime() <= Date.now()) return toast('Elige una fecha y hora futura para reintentar.', 'error');
 
   try {
     const crm = convert
       ? buildAtomicCrmConversion(record, {
           stage: 'Contactado',
-          nextType: 'Llamada',
+          nextType,
           nextAction: note || 'Retomar contacto',
           nextDate: String(when).slice(0, 10)
         })
@@ -2424,10 +2914,10 @@ async function finalizeRetry({ when, note = '', convert = false } = {}) {
     await saveAttemptAndPatch({
       status: 'retry',
       nextRetryAt: new Date(when).toISOString(),
-      notes: mergeNotes(record, note),
+      notes: mergeNotes(record, `Próxima gestión: ${nextType} · ${note || 'Retomar contacto'} · ${when}`),
       convertedLeadId: crm?.leadId || record.convertedLeadId || null,
       existingLeadId: crm?.leadId || record.existingLeadId || null
-    }, `Reintento programado para ${when}${note ? ` · ${note}` : ''}.`, crm);
+    }, `${detailPrefix ? detailPrefix + ' · ' : ''}Reintento programado para ${when} · ${nextType}${note ? ` · ${note}` : ''}.`, crm);
 
     await advanceAfterFinal('Reintento programado.');
   } catch (err) {
@@ -2571,9 +3061,14 @@ async function handleHyperFocusClick(ev) {
   const btn = ev.target.closest?.('[data-hf-action]');
   if (!btn) return;
   const action = btn.dataset.hfAction;
+  if (focus.phase === 'message-compose' && ['open-disposition','skip-record','show-referral','pause-session','close-session'].includes(action)) {
+    return toast('Vuelve desde el mensaje o confirma su envío antes de continuar.', 'error');
+  }
 
   if (action === 'new-campaign') return openImportDialog();
   if (action === 'new-crm-campaign') return openCrmCampaignDialog();
+  if (action === 'rename-campaign') return openRenameCampaignDialog(btn.dataset.id);
+  if (action === 'team-campaign') return openTeamCampaignDialog(btn.dataset.id);
   if (action === 'start-session') return openSession(btn.dataset.id);
   if (action === 'delete-campaign') return deleteCampaign(btn.dataset.id);
   if (action === 'open-discarded') return openDiscarded(btn.dataset.id);
@@ -2607,21 +3102,28 @@ async function handleHyperFocusClick(ev) {
     }
   }
   if (action === 'select-contact') {
+    if (focus.phase === 'message-compose') return toast('Vuelve desde el mensaje antes de cambiar de contacto.', 'error');
+    if (focus.contactResult || focus.commercialResult) await recordAttemptOnly(COMMERCIAL_RESULTS[focus.commercialResult] || CONTACT_RESULTS[focus.contactResult] || 'Gestión previa', {invalidatePhone:focus.contactResult==='wrong_number'});
+    focus.contactResult=''; focus.commercialResult=''; focus.attemptStarted=false;
     focus.selectedContactId = btn.dataset.contact;
     focus.phoneSlot = preferredPhoneSlot(selectedContact());
     focus.phase = 'ready';
     return renderSession();
   }
   if (action === 'open-channel') {
+    if (['email','whatsapp'].includes(btn.dataset.channel)) return startMessageCompose(btn.dataset.channel);
     if (!openChannel(btn.dataset.channel)) return;
     focus.phase = 'contact-result';
     return renderSession();
   }
   if (action === 'back-ready') {
+    if (focus.contactResult || focus.commercialResult) await recordAttemptOnly(COMMERCIAL_RESULTS[focus.commercialResult] || CONTACT_RESULTS[focus.contactResult] || 'Gestión previa', {invalidatePhone:focus.contactResult==='wrong_number'});
+    focus.contactResult=''; focus.commercialResult=''; focus.attemptStarted=false;
     focus.phase = 'ready';
     return renderSession();
   }
   if (action === 'back-contact-result') {
+    focus.commercialResult = '';
     focus.phase = 'contact-result';
     return renderSession();
   }
@@ -2629,11 +3131,12 @@ async function handleHyperFocusClick(ev) {
     focus.phase = 'commercial-result';
     return renderSession();
   }
-  if (action === 'back-failed') {
-    focus.phase = focus.contactResult ? 'failed-route' : 'ready';
+  if (action === 'back-route' || action === 'back-failed') {
+    focus.phase = focus.contactResult === 'contacted' ? 'commercial-result' : focus.contactResult ? 'failed-route' : 'ready';
     return renderSession();
   }
   if (action === 'contact-result') {
+    focus.commercialResult = '';
     focus.contactResult = btn.dataset.result;
     if (focus.contactResult === 'contacted') focus.phase = 'commercial-result';
     else focus.phase = 'failed-route';
@@ -2669,21 +3172,17 @@ async function handleHyperFocusClick(ev) {
       return toast(err.message || 'No se pudo registrar el intento.', 'error');
     }
   }
-  if (action === 'send-after-fail') {
-    const failedResult = focus.contactResult;
-    try {
-      await recordAttemptOnly(CONTACT_RESULTS[failedResult] || 'Intento sin contacto', { invalidatePhone: failedResult === 'wrong_number' });
-      focus.contactResult = 'message_sent';
-      focus.commercialResult = '';
-      focus.attemptStarted = false;
-      const message = `Hola ${firstName(selectedContact()?.name || '')}, intenté comunicarme contigo. Soy ${clean(session.profile?.name || crmState.me?.name || '') || 'del equipo comercial'} y quería conversar brevemente sobre la operación de ${focus.record?.company || 'su empresa'}. Cuando puedas, quedo atento.`;
-      openChannel('whatsapp', { message });
-      focus.phase = 'retry';
-      return renderSession();
-    } catch (err) {
-      console.error(err);
-      return toast(err.message || 'No se pudo registrar el intento.', 'error');
-    }
+  if (action === 'compose-message') return startMessageCompose(btn.dataset.channel);
+  if (action === 'save-message-template') return saveMessageTemplate();
+  if (action === 'open-message-draft') return openMessageDraft();
+  if (action === 'confirm-message') return confirmMessage(btn.dataset.mode);
+  if (action === 'back-message') {
+    const d=focus.messageDraft;
+    if (d?.opened && !d.sentSaved && !confirm('El mensaje se abrió en otra aplicación. ¿Volver sin registrar el envío?')) return;
+    focus.phase = d?.priorSaved ? 'ready' : d?.origin || 'ready';
+    if (d?.priorSaved) { focus.contactResult=''; focus.commercialResult=''; focus.attemptStarted=false; }
+    focus.messageDraft=null;
+    return renderSession();
   }
   if (action === 'open-retry') {
     focus.phase = 'retry';
@@ -2702,37 +3201,19 @@ async function handleHyperFocusClick(ev) {
     const nextType = byId('hfConvertNextType')?.value || '';
     const nextAction = byId('hfConvertNote')?.value.trim() || '';
     const nextDate = byId('hfConvertDate')?.value || '';
+    if ((nextType || nextAction || nextDate) && (!nextType || !nextAction || !nextDate || nextDate < todayISO())) return toast('Completa el tipo, objetivo y fecha de la próxima acción, o déjalos vacíos si no corresponde.', 'error');
     return finalizeConversion({ stage: 'Contactado', nextType, nextAction, nextDate, detail: 'Interesado. Guardado como prospecto desde Híper Foco.' });
-  }
-  if (action === 'send-info-channel') {
-    const message = byId('hfInfoMessage')?.value || defaultInfoMessage(focus.record, selectedContact());
-    openChannel(btn.dataset.channel, { message });
-    focus.messageOpened = true;
-    return;
-  }
-  if (action === 'finish-info') {
-    const followup = byId('hfInfoFollowup')?.value || addDaysISO(todayISO(), 3);
-    if (btn.dataset.convert === 'yes') {
-      return finalizeConversion({
-        stage: 'Contactado',
-        nextType: 'Llamada',
-        nextAction: 'Seguimiento a información enviada',
-        nextDate: followup,
-        detail: 'Solicitó información. Se dejó seguimiento.'
-      });
-    }
-    const when = `${followup}T09:00`;
-    return finalizeRetry({ when, note: 'Seguimiento a información enviada', convert: false });
   }
   if (action === 'save-retry') {
     const when = byId('hfRetryAt')?.value;
     const note = byId('hfRetryNote')?.value.trim() || '';
-    return finalizeRetry({ when, note, convert: btn.dataset.convert === 'yes' });
+    return finalizeRetry({ when, note, nextType: byId('hfRetryType')?.value || 'Llamada', convert: btn.dataset.convert === 'yes' });
   }
   if (action === 'save-meeting') {
     const date = byId('hfMeetingDate')?.value || '';
+    if (!date || date < todayISO()) return toast('Selecciona una fecha válida para la reunión.', 'error');
     const note = byId('hfMeetingNote')?.value.trim() || 'Reunión / demo agendada';
-    return finalizeConversion({ stage: 'Reunión / Demo', nextType: 'Llamada', nextAction: note, nextDate: date, detail: `Reunión agendada${date ? ` para ${date}` : ''}.` });
+    return finalizeConversion({ stage: 'Reunión / Demo', nextType: 'Reunión', nextAction: note, nextDate: date, detail: `Reunión agendada${date ? ` para ${date}` : ''}.` });
   }
   if (action === 'discard-record') return finalizeDiscard();
   if (action === 'remarketing-record') {
@@ -2819,6 +3300,7 @@ function dialogsMarkup() {
         <label>Nombre de la campaña<input id="hfCampaignName" placeholder="Ej. HVAC RM · septiembre" /></label>
         <label>Tipo<select id="hfCampaignType">${HF_TYPES.map((x) => `<option value="${e(x.id)}">${e(x.label)}</option>`).join('')}</select></label>
         <label>Rubro por defecto<select id="hfDefaultIndustry"><option value="">Usar la base / sin definir</option>${INDUSTRIES.map((x) => `<option>${e(x)}</option>`).join('')}</select></label>
+        <div class="hf-team-create-select"><strong>Equipo de trabajo (opcional)</strong><p>Selecciona usuarios para repartirles los registros al crear la campaña. Si no seleccionas ninguno, será individual.</p><div id="hfImportCampaignTeam"></div></div>
         <label class="hf-file-drop">Base CSV / Excel
           <input id="hfImportFile" type="file" accept=".csv,.txt,.xlsx,.xls" />
           <span id="hfImportHint">CSV o Excel (.xlsx/.xls). La base no entra al CRM al importarla.</span>
@@ -2868,6 +3350,7 @@ function dialogsMarkup() {
           <label>Responsable<select id="hfCrmOwner"></select></label>
           <label>Rubro<select id="hfCrmIndustry"></select></label>
           <label>Origen<select id="hfCrmSource"></select></label>
+          <div class="hf-team-create-select span-2"><strong>Colaboración (opcional)</strong><p>Reparte automáticamente las empresas entre los usuarios seleccionados.</p><div id="hfCrmCampaignTeam"></div></div>
           <label class="inline-check span-2"><input id="hfCrmWithChannel" type="checkbox" checked /> Solo incluir oportunidades con teléfono o correo</label>
         </div>
         <div class="hf-import-section-head"><div><h3>Vista previa del segmento</h3><p>Híper Foco quedará enlazado al mismo registro del CRM.</p></div></div>
@@ -2876,6 +3359,46 @@ function dialogsMarkup() {
       <div class="modal-actions">
         <button type="button" class="ghost-btn" data-close-hf="hfCrmCampaignDialog">Cancelar</button>
         <button id="hfCreateCrmCampaignBtn" type="submit" class="primary-btn">Crear campaña</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="hfTeamCampaignDialog" class="modal hf-team-campaign-dialog" data-keep-open="true">
+    <div class="modal-card">
+      <div class="modal-head"><div><h2>Equipo de campaña</h2><p id="hfTeamCampaignTitle"></p></div>
+        <button type="button" class="icon-btn" data-close-hf="hfTeamCampaignDialog" aria-label="Cerrar">×</button>
+      </div>
+      <div class="hf-team-body">
+        <h3>Avance individual y total</h3>
+        <div id="hfTeamOverview"></div>
+        <form id="hfTeamDistributionForm">
+          <div id="hfTeamFormControls" class="hf-team-repartition">
+            <h3>Distribuir pendientes</h3>
+            <p class="muted">Selecciona integrantes. Se reparten equitativamente los registros sin gestionar. Los trabajados o reservados no cambian de responsable.</p>
+            <div id="hfTeamRepartitionUsers"></div>
+            <button type="submit" class="primary-btn" id="hfConfirmTeamDistribution">Repartir pendientes</button>
+          </div>
+        </form>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" data-close-hf="hfTeamCampaignDialog">Cerrar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="hfRenameCampaignDialog" class="modal hf-rename-campaign-dialog" data-keep-open="true">
+    <form id="hfRenameCampaignForm" class="modal-card" novalidate>
+      <div class="modal-head">
+        <div><h2>Renombrar campaña</h2><p>Solo cambiará el nombre. Las empresas, actividades y estadísticas se conservan.</p></div>
+        <button type="button" class="icon-btn" data-close-hf="hfRenameCampaignDialog" aria-label="Cerrar">×</button>
+      </div>
+      <div class="hf-rename-campaign-body">
+        <label for="hfRenameCampaignName">Nombre de la campaña</label>
+        <input id="hfRenameCampaignName" type="text" maxlength="120" autocomplete="off" required placeholder="Ej. Telecomunicaciones · Región Metropolitana">
+      </div>
+      <div class="modal-actions">
+        <button id="hfCancelCampaignName" type="button" class="ghost-btn" data-close-hf="hfRenameCampaignDialog">Cancelar</button>
+        <button id="hfSaveCampaignName" type="submit" class="primary-btn">Guardar nombre</button>
       </div>
     </form>
   </dialog>
@@ -2924,11 +3447,53 @@ export function initUI() {
   // La sesión se repinta en cada paso, así que lo escrito en la caja de
   // observaciones se guarda en memoria para no perderlo al cambiar de pantalla.
   document.addEventListener('input', (ev) => {
+    if (ev.target?.id === 'hfSuperLookupInput' && isSuper()) {
+      globalLookup.query = ev.target.value;
+      clearTimeout(globalLookupTimer);
+      globalLookupGeneration += 1; // invalida respuestas de términos anteriores
+      if (clean(globalLookup.query).length < 2) {
+        Object.assign(globalLookup, { rows: [], loading: false, searched: false, hasMore: false, error: '' });
+        renderLookupResults();
+      } else {
+        globalLookupTimer = setTimeout(runGlobalLookup, 450);
+      }
+    }
     if (ev.target?.id === 'hfRecordNote') focus.noteDraft = ev.target.value;
+    if (focus.phase === 'message-compose' && /^hfMessage/.test(ev.target?.id || '')) {
+      const d = focus.messageDraft;
+      if (d?.opened && ['hfMessageSubject','hfMessageBody'].includes(ev.target.id)) {
+        d.opened = false;
+        qa('[data-hf-action="confirm-message"]', byId('hfSessionBody')).forEach(btn => btn.disabled = true);
+      }
+      syncMessageDraft(); updateMessagePreview();
+    }
     if (ev.target?.id === 'hfCompanyNameInput') focus.companyDraft = ev.target.value;
   });
+  document.addEventListener('change', ev => {
+    if (focus.phase !== 'message-compose' || !focus.messageDraft) return;
+    if (ev.target?.id === 'hfMessageTemplate') {
+      syncMessageDraft();
+      const d=focus.messageDraft;
+      const t=messageTemplates(d.channel).find(x=>x.id===ev.target.value);
+      if (t) { d.templateId=t.id; d.subject=t.subject || 'Información — {{empresa}}'; d.body=t.body || ''; d.name=t.name+' (personal)'; d.opened=false; }
+      else d.templateId='';
+      renderSession();
+    } else if (/^hfMessage/.test(ev.target?.id || '')) syncMessageDraft();
+  });
   document.addEventListener('keydown', handleHyperFocusKeydown);
+  document.addEventListener('submit', (ev) => {
+    if (ev.target?.id !== 'hfSuperLookupForm') return;
+    ev.preventDefault();
+    if (!isSuper()) return;
+    globalLookup.query = byId('hfSuperLookupInput')?.value || '';
+    runGlobalLookup();
+  });
+  document.addEventListener('click', (ev) => {
+    if (ev.target?.closest?.('#hfSuperLookupClear') && isSuper()) clearGlobalLookup();
+  });
   qa('[data-close-hf]').forEach((btn) => btn.addEventListener('click', () => {
+    if (btn.dataset.closeHf === 'hfRenameCampaignDialog' && renameCampaignSaving) return;
+    if (btn.dataset.closeHf === 'hfTeamCampaignDialog' && distributionBusy) return;
     if (btn.dataset.closeHf === 'hfImportDialog' && !confirmDiscardImport()) return;
     byId(btn.dataset.closeHf)?.close();
   }));
@@ -2938,12 +3503,17 @@ export function initUI() {
   byId('hfImportDialog')?.addEventListener('cancel', (ev) => {
     if (!confirmDiscardImport()) ev.preventDefault();
   });
+  byId('hfTeamCampaignDialog')?.addEventListener('cancel', ev => { if (distributionBusy) ev.preventDefault(); });
+  byId('hfRenameCampaignDialog')?.addEventListener('cancel', (ev) => {
+    if (renameCampaignSaving) ev.preventDefault();
+  });
   byId('hfSessionDialog')?.addEventListener('cancel', async (ev) => {
     // Escape no puede cerrar primero y liberar después: si la liberación falla,
     // el registro debe seguir visible en la sesión para no ocultar un claim activo.
     // Tampoco debe liberar el claim mientras otra escritura sigue en curso.
     ev.preventDefault();
     if (focus.busy) return;
+    if (focus.phase === 'message-compose') return toast('Vuelve desde el mensaje o confirma su envío antes de cerrar.', 'error');
     focus.busy = true;
     try {
       if (await releaseCurrentClaim()) byId('hfSessionDialog')?.close();
@@ -2953,6 +3523,8 @@ export function initUI() {
   });
   bindImportControls();
 
+  byId('hfTeamDistributionForm')?.addEventListener('submit', saveTeamDistribution);
+  byId('hfRenameCampaignForm')?.addEventListener('submit', saveRenamedCampaign);
   byId('hfCrmCampaignForm')?.addEventListener('submit', createCampaignFromCrm);
   ['hfCrmStage', 'hfCrmOwner', 'hfCrmIndustry', 'hfCrmSource', 'hfCrmWithChannel'].forEach((id) => {
     byId(id)?.addEventListener('change', () => {

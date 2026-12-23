@@ -739,9 +739,9 @@ button[disabled] { opacity: .5; cursor: not-allowed; }
 .quote-modal .modal-card.wide { max-width: 1040px; }
 .quote-modal .modal-head { align-items: center; }
 .quote-modal .modal-head > div { flex: 1; }
-.quote-builder-body { overflow: auto; padding: 16px 22px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.quote-builder-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 16px 22px; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; gap: 14px; }
 .quote-section { min-width: 0; border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; background: color-mix(in srgb, var(--panel) 96%, var(--bg)); }
-.quote-summary-section { overflow-x: auto; }
+.quote-summary-section { min-height: max-content; overflow-x: auto; overflow-y: visible; }
 .quote-summary-section .quote-doc, #quoteViewBody .quote-doc { min-width: 680px; }
 .quote-section > h4 {
   margin: 0 0 12px; padding-left: 8px; border-left: 3px solid var(--blue);
@@ -753,6 +753,7 @@ button[disabled] { opacity: .5; cursor: not-allowed; }
 .quote-section .form-grid .span-2 { grid-column: span 2; }
 .quote-section .form-grid textarea { min-height: 60px; }
 .quote-uf-field { display: flex; flex-direction: column; gap: 6px; }
+.quote-uf-field[hidden] { display: none; }
 .quote-uf-field > label { font-size: 12px; font-weight: 600; color: var(--muted); }
 .input-with-btn { display: flex; gap: 6px; }
 .input-with-btn input { flex: 1; min-width: 0; }
@@ -766,6 +767,165 @@ button[disabled] { opacity: .5; cursor: not-allowed; }
 }
 .quote-add-row input { width: 110px; }
 .quote-lines-table, .quote-discounts-table { min-width: 720px; }
+
+/* Desplegable de cotización con detalle de cada pack DENTRO de la lista.
+   El panel vive como hijo del dialog y evita quedar recortado por el scroll. */
+.quote-picker-native { display: none !important; }
+.quote-rich-picker { width: 100%; min-width: 0; }
+.quote-add-row .quote-rich-trigger {
+  width: 100%;
+  min-height: 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.quote-rich-trigger-name { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.quote-rich-trigger-price { color: var(--muted); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.quote-rich-trigger-chevron { color: var(--muted); font-size: 17px; }
+.quote-rich-trigger:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.quote-rich-popup {
+  position: fixed;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  max-width: calc(100vw - 20px);
+  border: 1px solid color-mix(in srgb, var(--blue) 35%, var(--border));
+  border-radius: 13px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 18px 45px rgba(13,36,66,.29);
+}
+.quote-rich-popup[hidden] { display: none !important; }
+.quote-rich-search-wrap { padding: 11px 12px; border-bottom: 1px solid var(--border); }
+.quote-rich-search {
+  width: 100%; min-height: 40px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  color: var(--text); background: var(--bg);
+  font-size: 13px;
+}
+.quote-rich-body {
+  display: grid;
+  grid-template-columns: minmax(0, 45%) minmax(0, 55%);
+  flex: 1; min-height: 0;
+}
+.quote-rich-options {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--border);
+}
+.quote-rich-group {
+  position: sticky; top: 0; z-index: 1;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--blue) 5%, var(--panel));
+  color: var(--muted);
+  font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .035em;
+}
+.quote-rich-option {
+  display: grid;
+  width: 100%;
+  gap: 4px;
+  padding: 11px 12px;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+.quote-rich-option.is-highlighted,
+.quote-rich-option:hover,
+.quote-rich-option:focus-visible {
+  background: color-mix(in srgb, var(--blue) 12%, var(--panel));
+  outline: none;
+}
+.quote-rich-option[aria-selected="true"] { box-shadow: inset 3px 0 var(--blue); }
+.quote-rich-option-heading {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px;
+  align-items: baseline;
+}
+.quote-rich-option-heading strong { font-size: 12px; }
+.quote-rich-option-heading > span { font-weight: 800; color: var(--blue); white-space: nowrap; font-size: 11px; }
+.quote-rich-option-summary { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.quote-rich-option-period { color: var(--muted); font-size: 10px; }
+.quote-rich-details {
+  min-width: 0; min-height: 0; overflow-y: auto;
+  padding: 15px 17px;
+  overscroll-behavior: contain;
+  background: color-mix(in srgb, var(--blue) 4%, var(--panel));
+}
+.quote-rich-detail-eyebrow {
+  display: block; color: var(--blue); font-weight: 800;
+  font-size: 10px; letter-spacing: .045em; margin-bottom: 8px;
+}
+.quote-rich-detail-title { display: block; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.quote-rich-detail-price {
+  display: inline-block; margin-top: 9px; padding: 5px 9px;
+  border: 1px solid var(--border); border-radius: 7px;
+  font-size: 12px; font-weight: 800; background: var(--panel);
+}
+.quote-rich-detail-list { margin: 13px 0 0; padding-left: 19px; display: grid; gap: 8px; font-size: 12px; line-height: 1.35; }
+.quote-rich-detail-list li { overflow-wrap: anywhere; }
+.quote-rich-detail-hint { color: var(--muted); font-size: 10px; margin-top: 14px; }
+.quote-rich-empty { padding: 13px; color: var(--muted); font-size: 12px; }
+@media (max-width: 620px) {
+  .quote-rich-body { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0, 51%) minmax(0, 49%); }
+  .quote-rich-options { border-right: 0; border-bottom: 1px solid var(--border); }
+  .quote-rich-option { padding: 9px 11px; }
+  .quote-rich-option-heading strong { font-size: 11px; }
+  .quote-rich-details { padding: 11px 13px; }
+  .quote-rich-detail-title { font-size: 13px; }
+  .quote-rich-detail-list { gap: 5px; font-size: 11px; margin-top: 9px; }
+}
+.quote-service-info { margin-top: 12px; min-width: 0; }
+.quote-service-info-card {
+  padding: 14px 16px;
+  background: color-mix(in srgb, var(--blue) 6%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--border));
+  border-radius: 12px;
+  color: var(--text);
+}
+.quote-service-info-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px 18px; }
+.quote-service-info-heading > div { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.quote-service-info-heading strong { font-size: 14px; overflow-wrap: anywhere; }
+.quote-service-info-eyebrow { font-size: 10px; text-transform: uppercase; letter-spacing: .045em; font-weight: 800; color: var(--blue); }
+.quote-service-info-price { padding: 5px 9px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); color: var(--text); font-size: 12px; font-weight: 700; }
+.quote-service-info-features { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px 20px; margin: 12px 0 8px; padding-left: 20px; font-size: 12px; line-height: 1.45; }
+.quote-service-info-features li { padding-left: 2px; overflow-wrap: anywhere; }
+.quote-service-info-hint { margin: 9px 0 0; color: var(--muted); font-size: 11px; }
+.quote-line-details { margin-top: 7px; font-size: 11px; }
+.quote-line-details summary { color: var(--blue); cursor: pointer; font-weight: 700; }
+.quote-line-details summary:hover { text-decoration: underline; }
+.quote-line-details ul { margin: 7px 0 0; padding-left: 16px; display: grid; gap: 3px; line-height: 1.4; color: var(--muted); }
+.quote-service-info-empty { font-size: 12px; }
+@media(max-width:760px) {
+  .quote-service-info-card { padding: 12px; }
+  .quote-service-info-features { grid-template-columns: minmax(0,1fr); }
+  .quote-service-info-price { width: fit-content; }
+}
+.quote-optionals-table { min-width: 620px; }
+.quote-optionals-table .cell-input.qty { width: 76px; padding: 7px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); }
+.quote-optional-section { border-color: color-mix(in srgb, var(--blue) 35%, var(--border)); }
+.quote-optional-section > .quote-hint { margin: 0 0 12px; line-height: 1.5; }
 .quote-lines-table .cell-input.qty { width: 70px; text-align: right; }
 .quote-hint { font-size: 12px; margin: 6px 0 0; }
 
@@ -780,6 +940,250 @@ button[disabled] { opacity: .5; cursor: not-allowed; }
 .qd-issuer img { max-width: 150px; height: auto; margin-bottom: 4px; }
 .qd-issuer span, .qd-muted, .qd-code { color: #697586; font-size: 11px; font-weight: 400; }
 .qd-notes { margin: 10px 0 0; }
+/* Alcance comercial en listas, editor y PDF; una capacidad por línea. */
+.price-item-scope {
+  color: #53657c; font-size: 11px; line-height: 1.5;
+  white-space: pre-line; max-width: 440px;
+}
+.qd-service-highlight { color: #46617c; font-size: 10px; font-weight: 400; margin-top: 3px; }
+.qd-proposal-intro {
+  margin: 13px 0 5px; padding: 11px 14px;
+  border-left: 3px solid #1D71B8; background: #f3f8ff;
+  color: #1b3257;
+}
+.qd-proposal-intro strong { display: block; font-size: 15px; }
+.qd-proposal-intro p { margin: 4px 0 0; font-size: 11px; }
+.qd-included-capacities { margin-top: 14px; }
+.qd-plan-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+.qd-plan-card { border: 1px solid #d7e3f2; border-radius: 7px; padding: 11px 13px; break-inside: avoid; }
+.qd-plan-card > strong { display: block; color: #1b3257; margin-bottom: 6px; }
+.qd-plan-card ul { margin: 0; padding-left: 16px; display: grid; gap: 3px; }
+.qd-plan-card li { color: #41546b; font-size: 10.5px; }
+.qd-scope-lead { color: #53657c; font-size: 11px; margin: 0 0 10px; }
+.qd-scope-quantity { color: #1D71B8; font-size: 10px; font-weight: 700; margin: 0 0 7px; }
+.qd-plan-card { page-break-inside: avoid; }
+.qd-plan-card strong { overflow-wrap: anywhere; }
+.qd-table th:first-child, .qd-table td:first-child { min-width: 165px; overflow-wrap: anywhere; }
+.qd-table .qd-service-highlight { margin-top: 4px; }
+
+
+/* Bloques financieros indivisibles para html2pdf, incluso al generar en móvil.
+   Agrupar título + detalle + totales evita que el precio quede en dos hojas. */
+/* La propuesta económica inaugura los valores y viaja con el primer bloque. */
+.qd-economic-title {
+  margin: 0 0 12px !important;
+  padding: 0 0 9px;
+  color: #1b3257 !important;
+  border-bottom: 2px solid #d7e7f8;
+  font-size: 16px !important;
+  font-weight: 800;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.qd-price-section {
+  display: flow-root;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  margin-top: 15px;
+}
+.qd-price-section > h4 {
+  margin-top: 0;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+.qd-price-section .qd-table {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.qd-price-section .qd-totals {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* Propuesta económica unificada: una sola grilla, dos modalidades de cobro. */
+.qd-unified-economics {
+  display: block;
+  margin-top: 17px;
+  break-inside: auto;
+  page-break-inside: auto;
+}
+.qd-economic-caption {
+  margin: 0 0 11px;
+  color: #53657c;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+.qd-financial-group {
+  display: flow-root;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.qd-financial-group + .qd-financial-group { margin-top: 11px; }
+.qd-financial-continued {
+  margin: 0 0 6px;
+  color: #53657c;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.qd-unified-table {
+  table-layout: fixed;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.qd-billing-tag {
+  display: inline-block;
+  width: fit-content;
+  margin: 5px 0 1px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.qd-billing-once { background: #f0eafa; color: #6c44a6; }
+.qd-billing-monthly { background: #e6f1fc; color: #175f9d; }
+.qd-economic-summary {
+  display: block;
+  max-width: 100%;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid #d7e3f2;
+  border-radius: 9px;
+  background: #f7faff;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.qd-economic-summary > h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #1b3257;
+}
+.qd-economic-summary-row {
+  display: grid;
+  gap: 9px;
+  padding: 10px 0 12px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.qd-economic-summary-row + .qd-economic-summary-row {
+  border-top: 1px solid #d7e3f2;
+}
+.qd-economic-summary-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.qd-economic-summary-heading > strong {
+  font-size: 11px;
+  color: #1b3257;
+}
+.qd-economic-summary-heading > span {
+  color: #53657c;
+  font-size: 10px;
+}
+.qd-economic-summary-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.qd-economic-summary-value {
+  display: grid;
+  gap: 4px;
+  align-content: space-between;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid #dce6f2;
+  border-radius: 6px;
+  background: #ffffff;
+}
+.qd-economic-summary-value > span {
+  font-size: 9px;
+  line-height: 1.3;
+  color: #53657c;
+  overflow-wrap: anywhere;
+}
+.qd-economic-summary-value strong {
+  font-size: 12px;
+  color: #1b3257;
+  white-space: nowrap;
+}
+.qd-economic-before strong { color: #65748b; text-decoration: line-through; }
+.qd-economic-discount > span b { color: #9b4538; }
+.qd-economic-discount strong { color: #ad4232; }
+.qd-economic-after {
+  background: #e7f1fc;
+  border-color: #b6d1eb;
+}
+.qd-economic-after strong {
+  font-size: 14px;
+  color: #18375c;
+}
+.qd-economic-summary-note {
+  margin: 0;
+  font-size: 9.5px;
+  line-height: 1.4;
+  color: #53657c;
+}
+.quote-doc.qd-for-print .qd-unified-economics {
+  break-inside: auto;
+  page-break-inside: auto;
+}
+.quote-doc.qd-for-print .qd-financial-group,
+.quote-doc.qd-for-print .qd-economic-summary {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+@media(max-width: 760px) {
+  .quote-doc:not(.qd-for-print) .qd-economic-summary-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .quote-doc:not(.qd-for-print) .qd-economic-summary-value {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+
+.qd-table thead { display: table-header-group; }
+.qd-table tr, .qd-table th, .qd-table td {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.qd-included-benefits {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.qd-optionals-section { margin: 16px 0 0; border-top: 1px solid #d7e3f2; padding-top: 11px; }
+.qd-optionals-section h4 { margin: 0 0 6px; color: #1b3257; }
+.qd-optional-notice { margin: 0 0 11px; font-size: 10.5px; color: #53657c; line-height: 1.45; }
+.qd-optional-table { font-size: 10.5px; }
+.qd-optional-table td .qd-muted { font-size: 9.5px; white-space: normal; }
+.qd-optionals-section .qd-table tr { break-inside: avoid; page-break-inside: avoid; }
+/* La unidad de paginación es cada grupo de hasta cuatro complementos, nunca
+   una fila: html2pdf rasteriza tablas completas y puede cortar TR aislados. */
+.qd-optional-page-group {
+  display: flow-root;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.qd-optional-page-group + .qd-optional-page-group { margin-top: 12px; }
+.qd-optional-page-group .qd-optional-table {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.qd-optional-continued {
+  margin: 0 0 6px;
+  color: #1b3257;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.quote-doc.qd-for-print .qd-optional-page-group {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
 .qd-table { width: 100%; border-collapse: collapse; }
 .qd-table th, .qd-table td { border: 1px solid #dde4ee; padding: 6px 8px; text-align: left; vertical-align: top; }
 .qd-table th { background: #f3f6fa; font-size: 11px; }
@@ -789,12 +1193,194 @@ button[disabled] { opacity: .5; cursor: not-allowed; }
 .qd-totals { margin: 8px 0 0 auto; max-width: 300px; display: grid; gap: 2px; }
 .qd-totals > div { display: flex; justify-content: space-between; gap: 16px; padding: 3px 8px; }
 .qd-totals .qd-final { background: #dbe8f8; font-weight: 800; border-radius: 4px; }
-.qd-contract { max-width: 420px; margin-top: 14px; }
+.qd-contract { max-width: 420px; margin-top: 8px; }
+/* Permitir que la proyección aproveche el espacio restante de la hoja.
+   Solo el resumen final es indivisible: nunca separar neto, IVA y total. */
+.qd-projection-summary {
+  display: flow-root;
+  margin-top: 10px;
+  break-inside: auto;
+  page-break-inside: auto;
+}
+.qd-projection-summary > h4 {
+  margin: 0 0 7px;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+.qd-projection-summary .qd-months {
+  break-inside: auto;
+  page-break-inside: auto;
+}
+.qd-projection-summary .qd-contract {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.qd-months { break-inside: avoid; page-break-inside: avoid; }
+.qd-projection-summary .qd-contract { break-inside: avoid; page-break-inside: avoid; }
 .qd-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .qd-months > div { border: 1px solid #dde4ee; border-radius: 6px; background: #f7f9fc; padding: 6px; text-align: center; display: flex; flex-direction: column; }
 .qd-months span { font-size: 10px; color: #697586; font-weight: 700; }
+
+/* Cronograma de puesta en marcha: bloque independiente de la proyección.
+   El salto se decide ANTES del bloque completo, nunca en mitad de una etapa. */
+.qd-closing.qd-roadmap {
+  margin-top: 24px;
+  padding-top: 13px;
+  border-top: 2px solid #d7e7f8;
+  color: #1b3257;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.qd-roadmap .qd-closing-intro > span {
+  display: block;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .09em;
+  color: #1d71b8;
+}
+.qd-roadmap .qd-closing-intro > h4 {
+  margin: 4px 0 3px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #1b3257;
+}
+.qd-roadmap .qd-closing-intro > p {
+  margin: 0 0 12px;
+  color: #53657c;
+  font-size: 10px;
+}
+.qd-roadmap-steps {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.qd-roadmap-step {
+  display: grid;
+  grid-template-columns: 185px minmax(0,1fr);
+  min-width: 0;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 11px;
+  border: 1px solid #dce6f2;
+  border-radius: 8px;
+  background: #f8faff;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.qd-roadmap-phase {
+  display: grid;
+  grid-template-columns: 25px minmax(0,1fr);
+  gap: 1px 7px;
+  align-items: center;
+}
+.qd-roadmap-phase > span {
+  grid-row: 1 / 3;
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: #e3f0ff;
+  color: #1d71b8;
+  font-size: 10px;
+  font-weight: 800;
+}
+.qd-roadmap-phase > strong { color: #1b3257; font-size: 10.5px; line-height: 1.25; }
+.qd-roadmap-phase > small { color: #53657c; font-size: 9.5px; line-height: 1.25; }
+.qd-roadmap-step > p {
+  margin: 0;
+  color: #3d536c;
+  font-size: 10px;
+  line-height: 1.35;
+}
+.qd-roadmap-step-final {
+  background: #eef6ff;
+  border-color: #acccec;
+}
+.qd-roadmap-step-final .qd-roadmap-phase > span {
+  background: #1d71b8;
+  color: #fff;
+}
+/* html2pdf no debe insertar rellenos entre los cinco pasos por reglas
+   de avoid anidadas. La función placeQuoteRoadmap calcula el salto entero
+   en el clon, luego de que html2pdf pagina las secciones anteriores. */
+.quote-doc.qd-for-print .qd-closing.qd-roadmap {
+  display: block;
+  box-sizing: border-box;
+  margin-top: 16px;
+  padding-top: 12px;
+  break-before: auto;
+  page-break-before: auto;
+  break-inside: auto !important;
+  page-break-inside: auto !important;
+}
+.quote-doc.qd-for-print .qd-roadmap-steps,
+.quote-doc.qd-for-print .qd-roadmap-step {
+  break-inside: auto !important;
+  page-break-inside: auto !important;
+}
+.quote-doc.qd-for-print .qd-roadmap-page-spacer {
+  display: block;
+  width: 100%;
+  break-inside: auto;
+}
+/* Evitar que html2pdf considere la proyección y el cronograma un bloque
+   gigantesco e indivisible; ambos se conservan íntegros por separado. */
+.quote-doc.qd-for-print .qd-projection-summary {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+@media(max-width:760px) {
+  .quote-doc:not(.qd-for-print) .qd-roadmap-step {
+    grid-template-columns: minmax(0,1fr);
+    gap: 5px;
+    padding: 9px;
+  }
+}
 .quote-pdf-holder { position: fixed; left: -10000px; top: 0; width: 780px; }
-.quote-pdf-holder .quote-doc { border: 0; border-radius: 0; }
+/* El PDF se compone dentro de A4 con 12 mm de margen por los cuatro lados.
+   Este formato aplica solo a la exportación, nunca a la vista móvil. */
+.quote-doc.qd-for-print {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.quote-doc.qd-for-print .qd-table {
+  width: 100%;
+  table-layout: fixed;
+}
+.quote-doc.qd-for-print .qd-table th:first-child,
+.quote-doc.qd-for-print .qd-table td:first-child {
+  width: 31%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.quote-doc.qd-for-print .qd-table th.num {
+  white-space: normal;
+}
+.quote-doc.qd-for-print .qd-projection-summary {
+  margin-top: 16px;
+  padding: 10px 0 0;
+  border-top: 1px solid #d7e3f2;
+  /* No forzar cambio de hoja: aprovechar la página de complementos.
+     Mantener la proyección completa cuando entra en una hoja. */
+  break-before: auto;
+  page-break-before: auto;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.quote-doc.qd-for-print .qd-projection-summary .qd-months,
+.quote-doc.qd-for-print .qd-projection-summary .qd-contract {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
 
 /* El documento no se adapta al ancho: tiene ancho mínimo y se desplaza, así el PDF sale igual en cualquier equipo. */
 @media (max-width: 760px) {
@@ -836,3 +1422,290 @@ button[disabled] { opacity: .5; cursor: not-allowed; }
 .auth-brand-mark{margin:0 auto 8px;width:max-content;min-width:92px;height:52px;font-size:20px}
 .nav-brand-mark{min-width:82px;height:42px}
 .qd-brand-mark{min-width:68px;height:38px;font-size:14px;box-shadow:none}
+
+
+/* ---------- Cotizaciones · empresa emisora y previsualización ---------- */
+.price-brand-editor{
+  margin-top:14px;
+  overflow:hidden;
+  border:1px solid var(--border);
+  border-radius:12px;
+  background:color-mix(in srgb,var(--panel) 97%,var(--bg));
+}
+.price-brand-editor>summary{
+  padding:12px 14px;
+  cursor:pointer;
+  color:var(--text);
+  font-size:12px;
+  font-weight:800;
+}
+.price-brand-editor[open]>summary{
+  border-bottom:1px solid var(--border);
+}
+.price-brand-grid{
+  padding:14px !important;
+}
+.price-brand-grid textarea{
+  min-height:92px;
+}
+.price-brand-logo-row{
+  display:grid;
+  grid-template-columns:130px minmax(0,1fr);
+  align-items:center;
+  gap:16px;
+  padding:4px 0 16px;
+}
+.price-brand-logo-row label{
+  display:grid;
+  gap:7px;
+  color:var(--muted);
+  font-size:12px;
+  font-weight:700;
+}
+.price-brand-logo-preview,
+.price-list-brand-logo{
+  display:grid;
+  place-items:center;
+  overflow:hidden;
+  border:1px dashed var(--border);
+  border-radius:12px;
+  background:var(--bg);
+  color:var(--muted);
+  font-size:11px;
+  font-weight:800;
+}
+.price-brand-logo-preview{
+  width:130px;
+  height:82px;
+}
+.price-brand-logo-preview img,
+.price-list-brand-logo img{
+  max-width:100%;
+  max-height:100%;
+  object-fit:contain;
+}
+.price-brand-hint{
+  margin:12px 0 0;
+  font-size:11px;
+}
+.price-list-brand-summary{
+  display:grid;
+  grid-template-columns:88px minmax(0,1fr) auto;
+  align-items:center;
+  gap:14px;
+  margin-bottom:14px;
+  padding:12px;
+  border:1px solid var(--border);
+  border-radius:12px;
+  background:color-mix(in srgb,var(--panel) 96%,var(--bg));
+}
+.price-list-brand-logo{
+  width:88px;
+  height:58px;
+}
+.price-list-brand-copy{
+  min-width:0;
+  display:grid;
+  gap:2px;
+}
+.price-list-brand-copy strong{
+  color:var(--text);
+  font-size:13px;
+}
+.price-list-brand-copy span,
+.price-list-brand-copy small{
+  color:var(--muted);
+  font-size:10px;
+  line-height:1.35;
+}
+.price-list-company-cell{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  min-width:150px;
+}
+.price-list-company-cell img{
+  width:34px;
+  height:24px;
+  object-fit:contain;
+  border-radius:5px;
+  background:#fff;
+}
+.quote-builder-summary{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:8px;
+}
+.quote-builder-summary>div{
+  min-width:0;
+  display:grid;
+  gap:4px;
+  padding:11px 12px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  background:var(--bg);
+}
+.quote-builder-summary span{
+  color:var(--muted);
+  font-size:10px;
+  font-weight:700;
+}
+.quote-builder-summary strong{
+  overflow:hidden;
+  color:var(--text);
+  font-size:13px;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.quote-builder-summary-total{
+  border-color:color-mix(in srgb,var(--blue) 35%,var(--border)) !important;
+  background:color-mix(in srgb,var(--blue) 7%,var(--bg)) !important;
+}
+.quote-builder-preview-hint{
+  margin:8px 0 0;
+  font-size:10px;
+}
+.quote-preview-modal{
+  width:min(980px,96vw);
+  max-width:min(980px,96vw);
+}
+.quote-preview-modal .modal-card.wide{
+  max-width:980px;
+}
+.quote-preview-body{
+  min-height:0;
+  overflow:auto;
+  padding:16px 20px;
+  background:#eef2f7;
+}
+.quote-preview-body .quote-doc{
+  min-width:680px;
+  margin:0 auto;
+  box-shadow:0 10px 34px rgba(15,35,65,.12);
+}
+.qd-logo{
+  display:block;
+  max-width:150px;
+  max-height:72px;
+  object-fit:contain;
+  margin:0 auto 5px;
+}
+.qd-commercial{
+  margin:12px 0 4px;
+  padding:10px 12px;
+  border:1px solid #dce6f1;
+  border-radius:8px;
+  background:#f7faff;
+}
+.qd-commercial h4{
+  margin:0 0 6px !important;
+  font-size:12px !important;
+}
+.qd-commercial ul{
+  display:grid;
+  gap:3px;
+  margin:0;
+  padding-left:18px;
+}
+.qd-commercial li{
+  color:#31445f;
+  font-size:11px;
+}
+@media(max-width:760px){
+  .price-brand-logo-row{
+    grid-template-columns:90px minmax(0,1fr);
+    gap:10px;
+  }
+  .price-brand-logo-preview{
+    width:90px;
+    height:64px;
+  }
+  .price-list-brand-summary{
+    grid-template-columns:68px minmax(0,1fr);
+    gap:10px;
+  }
+  .price-list-brand-logo{
+    width:68px;
+    height:48px;
+  }
+  .price-list-brand-summary>.small-btn{
+    grid-column:1/-1;
+    width:100%;
+  }
+  .quote-builder-summary{
+    grid-template-columns:1fr 1fr;
+  }
+  .quote-preview-body{
+    padding:10px;
+  }
+}
+/* ---------- End cotizaciones empresa/previsualización ---------- */
+
+
+/* Alcance completo bajo la solución; no duplicar tarjetas de capacidades. */
+.qd-line-scope { margin:6px 0 0; padding-left:14px; color:#46617c; font-size:10px; line-height:1.45; font-weight:400; }
+.qd-line-scope li { margin:0 0 3px; overflow-wrap:anywhere; }
+.qd-module-tag { display:inline-block; background:#e6f1fc; color:#175f9d; margin-top:3px; }
+.qd-unified-table { table-layout:fixed; }
+.qd-unified-table th:first-child,.qd-unified-table td:first-child { width:36%; min-width:0; }
+.qd-unified-table th:nth-child(2) { width:8%; }
+.qd-unified-table th:nth-child(n+3) { width:14%; }
+.qd-unified-table th.num,.qd-optional-table th.num { white-space:normal; overflow-wrap:anywhere; }
+.qd-optional-table { table-layout:fixed; }
+.qd-optional-table th:first-child,.qd-optional-table td:first-child { width:43%; min-width:0; }
+.qd-optional-table th:nth-child(2) { width:9%; }
+.qd-optional-table th:nth-child(n+3) { width:24%; }
+/* El ancho y altura de las hojas son medidos antes de rasterizar. */
+.quote-doc.qd-for-print.qd-page { width:100%; padding:0; display:flow-root; overflow:visible; }
+.quote-doc.qd-for-print.qd-page .qd-unified-table th:first-child,
+.quote-doc.qd-for-print.qd-page .qd-unified-table td:first-child { width:36%; }
+.quote-doc.qd-for-print.qd-page .qd-optional-table th:first-child,
+.quote-doc.qd-for-print.qd-page .qd-optional-table td:first-child { width:43%; }
+.quote-doc.qd-for-print.qd-page .qd-table th,.quote-doc.qd-for-print.qd-page .qd-table td { padding:6px; }
+.quote-doc.qd-for-print.qd-page .qd-economic-title { margin-top:12px; }
+.quote-doc.qd-for-print.qd-page .qd-page-table { margin-top:12px; display:flow-root; }
+.quote-doc.qd-for-print.qd-page .qd-page-table > h4 { margin:0 0 6px; }
+.quote-doc.qd-for-print.qd-page .qd-page-table > p { margin:0 0 7px; }
+.quote-doc.qd-for-print.qd-page .qd-page-block { display:flow-root; }
+
+
+/* Exportación A4: dimensiones estables también en Android. */
+.quote-doc.qd-for-print.qd-page {
+  box-sizing:border-box;
+  width:100% !important;
+  min-width:0 !important;
+  max-width:100% !important;
+  margin:0 !important;
+  padding:0 !important;
+}
+.quote-doc.qd-for-print.qd-page .qd-head {
+  grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1.1fr);
+}
+.quote-doc.qd-for-print.qd-page .qd-head > div {
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.quote-doc.qd-for-print.qd-page .qd-logo,
+.quote-doc.qd-for-print.qd-page .qd-issuer img { max-width:min(150px,100%); }
+.quote-doc.qd-for-print.qd-page .qd-table {
+  width:100% !important;
+  max-width:100% !important;
+  table-layout:fixed !important;
+}
+.quote-doc.qd-for-print.qd-page .qd-table th,
+.quote-doc.qd-for-print.qd-page .qd-table td {
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.quote-doc.qd-for-print.qd-page .qd-table td.num {
+  white-space:normal;
+}
+
+/* ---------- Llamadas ---------- */
+.call-prompt-actions { flex-wrap: wrap; }
+.call-setup { margin-top: 14px; }
+.call-setup summary { cursor: pointer; font-weight: 600; }
+.call-setup-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.call-setup-field > span { width: 100%; font-size: 12px; color: var(--muted); }
+.call-setup-field code { flex: 1 1 220px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; word-break: break-all; user-select: all; font-size: 12px; }
+.call-setup ol { margin: 14px 0 8px; padding-left: 20px; display: grid; gap: 8px; overflow-wrap: anywhere; }

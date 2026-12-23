@@ -61,6 +61,39 @@ function mascotEnabled() {
   }
 }
 
+const MASCOT_CHARACTER_PREFIX = 'crm.personal.mascot.character';
+
+function mascotCharacterKey() {
+  return `${MASCOT_CHARACTER_PREFIX}:${session.user?.id || 'default'}`;
+}
+
+function mascotCharacter() {
+  if (state.me?.mascotCharacter === 'nicanor') return 'nicanor';
+  if (state.me?.mascotCharacter === 'bonvallet') return 'bonvallet';
+  try {
+    return localStorage.getItem(mascotCharacterKey()) === 'nicanor' ? 'nicanor' : 'bonvallet';
+  } catch {
+    return 'bonvallet';
+  }
+}
+
+async function setMascotCharacterPreference(character) {
+  const next = character === 'nicanor' ? 'nicanor' : 'bonvallet';
+  try {
+    localStorage.setItem(mascotCharacterKey(), next);
+  } catch {}
+
+  document.dispatchEvent(new CustomEvent('crm-personal:mascot-character', {
+    detail: { character: next }
+  }));
+
+  const saved = await saveProfile({ mascotCharacter: next });
+  if (!saved) {
+    const select = $('v2MascotCharacter');
+    if (select) select.value = mascotCharacter();
+  }
+}
+
 async function setMascotPreference(enabled) {
   const next = Boolean(enabled);
   try {
@@ -114,7 +147,7 @@ function decorateNavigation() {
   });
 
   const pipeline = q('.nav-item[data-view="pipeline"]', nav);
-  if (pipeline) pipeline.textContent = 'Pipeline';
+  if (pipeline) pipeline.textContent = 'Embudo comercial';
 
   // Compatibilidad con shells antiguos en caché: ChileCompra ya no lleva badge "Nuevo".
   qa('.nav-new-badge', nav).forEach((badge) => badge.remove());
@@ -124,7 +157,7 @@ function effectiveBottomNav() {
   const preferred = Array.isArray(state.me?.bottomNav) && state.me.bottomNav.length
     ? state.me.bottomNav
     : DEFAULT_BOTTOM_NAV;
-  const fallback = ['dashboard', 'chilecompra', 'hyperfocus', 'pipeline', 'remarketing', 'leads', 'implementation', 'templates', 'quotes'];
+  const fallback = ['dashboard', 'chilecompra', 'hyperfocus', 'pipeline', 'remarketing', 'leads', 'implementation', 'templates', 'quotes', 'lobby'];
   const result = [];
 
   [...preferred, ...fallback].forEach((view) => {
@@ -139,7 +172,7 @@ function mobileDrawerIcon(view) {
   if (view === 'chilecompra') return '<span class="v2-drawer-logo v2-drawer-logo--chilecompra" aria-hidden="true"></span>';
   const symbols = {
     dashboard:'⌂', leads:'♟', hyperfocus:'⚡', pipeline:'▥', remarketing:'↺',
-    implementation:'✓', templates:'✎', quotes:'$', help:'?', profile:'◉',
+    implementation:'✓', templates:'✎', quotes:'$', lobby:'⚖', help:'?', profile:'◉',
     settings:'⚙', audit:'≡'
   };
   return `<span class="v2-drawer-symbol" aria-hidden="true">${symbols[view] || '•'}</span>`;
@@ -224,6 +257,7 @@ function toggleMobileDrawer(force) {
 
 function applyMobileBottomNav() {
   const nav = $('nav');
+  const isMobile = window.matchMedia('(max-width: 900px)').matches;
   const mode = state.me?.mobileNavMode === 'bottom' ? 'bottom' : 'drawer';
   const position = state.me?.mobileMenuPosition === 'right' ? 'right' : 'left';
   document.documentElement.dataset.mobileNavMode = mode;
@@ -236,7 +270,7 @@ function applyMobileBottomNav() {
       item.style.removeProperty('--mobile-order');
     });
 
-    if (mode === 'bottom') {
+    if (isMobile && mode === 'bottom') {
       const more = document.createElement('button');
       more.type = 'button';
       more.className = 'nav-item v2-more-nav';
@@ -258,7 +292,9 @@ function applyMobileBottomNav() {
       more.style.setProperty('--mobile-order', '5');
     }
   }
-  renderMobileDrawer();
+
+  if (isMobile) renderMobileDrawer();
+  else toggleMobileDrawer(false);
 }
 
 function gotoView(view) {
@@ -281,7 +317,7 @@ function buildHeaderTools() {
         <div id="v2SearchResults" class="v2-search-results" hidden></div>
       </div>
       <button id="v2ContextHelp" class="v2-context-help" type="button" title="Ayuda de esta pantalla" aria-label="Ayuda de esta pantalla">?</button>
-      <button class="primary-btn v2-new-lead" type="button" data-action="new-lead">+ Nuevo lead</button>
+      <button class="primary-btn v2-new-lead" type="button" data-action="new-lead">+ Nuevo prospecto</button>
       <div class="v2-user-wrap">
         <button id="v2UserBtn" class="v2-user-btn" type="button" aria-haspopup="menu" aria-expanded="false">
           <span id="v2Avatar" class="v2-avatar">CR</span>
@@ -705,13 +741,13 @@ function renderDashboardSummary() {
 
     summary.innerHTML = `
       <article class="v2-summary-kpi v2-pipeline-hero is-clickable" data-v2-dashboard-action="pipeline" role="button" tabindex="0">
-        <div class="v2-kpi-label-row"><span>Pipeline activo</span><span class="v2-kpi-info" aria-label="Valor total de oportunidades abiertas">i</span></div>
+        <div class="v2-kpi-label-row"><span>Embudo activo</span><span class="v2-kpi-info" aria-label="Valor total de oportunidades abiertas">i</span></div>
         <strong>${esc(money(m.pipelineValue))}</strong>
         <small><b>${m.open.length}</b> ${m.open.length === 1 ? 'oportunidad abierta' : 'oportunidades abiertas'}</small>
         <div class="v2-pipeline-chart" aria-label="Oportunidades por etapa">${pipelineSnapshot.bars}</div>
       </article>
       <article class="v2-summary-kpi v2-kpi-opportunities is-clickable" data-v2-dashboard-action="opportunities" role="button" tabindex="0">
-        <span class="v2-kpi-icon" aria-hidden="true">▦</span><span>Oportunidades</span><strong>${m.open.length}</strong><small>Activas en el pipeline</small><b class="v2-card-chevron">›</b>
+        <span class="v2-kpi-icon" aria-hidden="true">▦</span><span>Oportunidades</span><strong>${m.open.length}</strong><small>Activas en el embudo</small><b class="v2-card-chevron">›</b>
       </article>
       <article class="v2-summary-kpi v2-kpi-today ${counts.today ? 'attention' : ''} is-clickable" data-v2-dashboard-action="today" role="button" tabindex="0">
         <span class="v2-kpi-icon" aria-hidden="true">✓</span><span>Pendientes hoy</span><strong>${counts.today}</strong><small>Seguimientos para hoy</small><b class="v2-card-chevron">›</b>
@@ -918,27 +954,60 @@ function injectMascotSettingsCard() {
   const root = $('viewRoot');
   const accountHost = $('settingsAccountHost');
   const host = accountHost || ($('viewTitle')?.textContent.trim() === 'Mi cuenta' ? root : null);
-  if (!host || q('.v2-mascot-settings-card', host)) return;
+  if (!host) return;
 
   const cards = qa(':scope > .card', host);
   if (!cards.length) return;
 
   const enabled = mascotEnabled();
-  const card = document.createElement('div');
-  card.className = 'card v2-mascot-settings-card';
+  const character = mascotCharacter();
+  let card = q('.v2-mascot-settings-card', host);
+
+  // Si la tarjeta ya está completa, no tocar su HTML:
+  // solo sincronizar valores. Esto evita ciclos con el MutationObserver.
+  if (card && q('#v2MascotCharacter', card) && q('#v2MascotToggle', card)) {
+    const status = q('#v2MascotStatus', card);
+    const select = q('#v2MascotCharacter', card);
+    const toggle = q('#v2MascotToggle', card);
+
+    if (status) {
+      const label = enabled ? 'Activada' : 'Desactivada';
+      if (status.textContent !== label) status.textContent = label;
+      status.classList.toggle('success', enabled);
+    }
+    if (select && select.value !== character) select.value = character;
+    if (toggle && toggle.checked !== enabled) toggle.checked = enabled;
+    return;
+  }
+
+  if (!card) {
+    card = document.createElement('div');
+    card.className = 'card v2-mascot-settings-card';
+  }
+
   card.innerHTML = `
     <div class="card-head">
       <div>
         <h3>Mascota</h3>
-        <span class="muted">Preferencia visual</span>
+        <span class="muted">Personaje y frases del CRM</span>
       </div>
       <span id="v2MascotStatus" class="badge ${enabled ? 'success' : ''}">${enabled ? 'Activada' : 'Desactivada'}</span>
     </div>
-    <div class="card-body">
+    <div class="card-body v2-mascot-settings-body">
+      <label class="v2-mascot-character-field">
+        <span>
+          <strong>Personaje</strong>
+          <small>Elige quién aparecerá al iniciar y ante hitos de gestión.</small>
+        </span>
+        <select id="v2MascotCharacter">
+          <option value="bonvallet" ${character === 'bonvallet' ? 'selected' : ''}>Eduardo Bonvallet</option>
+          <option value="nicanor" ${character === 'nicanor' ? 'selected' : ''}>Nicanor Parra</option>
+        </select>
+      </label>
       <label class="v2-setting-toggle" for="v2MascotToggle">
         <span class="v2-setting-toggle__copy">
-          <strong>Activar o desactivar mascota</strong>
-          <small>Muestra u oculta la mascota del CRM.</small>
+          <strong>Mostrar mascota</strong>
+          <small>Activa o desactiva sus apariciones sin cambiar el personaje elegido.</small>
         </span>
         <span class="v2-switch">
           <input id="v2MascotToggle" type="checkbox" ${enabled ? 'checked' : ''} />
@@ -947,15 +1016,37 @@ function injectMascotSettingsCard() {
       </label>
     </div>`;
 
-  const appCard = cards.find((node) => q('.card-head h3', node)?.textContent?.trim() === 'Aplicación CRM');
-  if (appCard) appCard.insertAdjacentElement('afterend', card);
-  else cards[0].insertAdjacentElement('afterend', card);
+  if (!card.isConnected) {
+    const appCard = cards.find((node) => q('.card-head h3', node)?.textContent?.trim() === 'Aplicación CRM');
+    if (appCard) appCard.insertAdjacentElement('afterend', card);
+    else cards[0].insertAdjacentElement('afterend', card);
+  }
 
-  $('v2MascotToggle')?.addEventListener('change', async (event) => {
-    await setMascotPreference(event.currentTarget.checked);
-  });
+  const characterSelect = q('#v2MascotCharacter', card);
+  const toggle = q('#v2MascotToggle', card);
+
+  if (characterSelect) {
+    characterSelect.addEventListener('change', async (event) => {
+      characterSelect.disabled = true;
+      try {
+        await setMascotCharacterPreference(event.currentTarget.value);
+      } finally {
+        if (characterSelect.isConnected) characterSelect.disabled = false;
+      }
+    }, { once: false });
+  }
+
+  if (toggle) {
+    toggle.addEventListener('change', async (event) => {
+      toggle.disabled = true;
+      try {
+        await setMascotPreference(event.currentTarget.checked);
+      } finally {
+        if (toggle.isConnected) toggle.disabled = false;
+      }
+    }, { once: false });
+  }
 }
-
 function injectSettingsDataCard() {
   const host = $('settingsDataSectionHost');
   if (!host || q('.v2-data-card', host)) return;
@@ -1143,6 +1234,11 @@ function init() {
   onChileCompraChange(() => queueMicrotask(() => {
     renderDashboardSummary();
   }));
+
+  const mobileNavMedia = window.matchMedia('(max-width: 900px)');
+  const refreshMobileNavigation = () => applyMobileBottomNav();
+  if (mobileNavMedia.addEventListener) mobileNavMedia.addEventListener('change', refreshMobileNavigation);
+  else mobileNavMedia.addListener?.(refreshMobileNavigation);
 
   window.addEventListener('storage', (event) => {
     if (event.key !== mascotPreferenceKey()) return;

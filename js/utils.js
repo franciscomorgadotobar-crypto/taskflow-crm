@@ -9,21 +9,28 @@ export const fmtMoney = (n) =>
 
 export const fmtNumber = (n) => new Intl.NumberFormat('es-CL').format(Number(n || 0));
 
-/** Montos del cotizador: UF con 2 decimales (hasta 4 si el precio los trae) o CLP sin decimales. */
+/** CLP sin decimales; USD con dos; UF con hasta cuatro decimales. */
 export const fmtAmount = (n, currency = 'UF') =>
   currency === 'CLP'
     ? fmtMoney(n)
-    : new Intl.NumberFormat('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(Number(n || 0));
+    : new Intl.NumberFormat('es-CL', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: currency === 'USD' ? 2 : 4
+      }).format(Number(n || 0));
 
-/** Monto con su moneda: "UF 2,03" o "$27.650". */
-export const fmtCurrency = (n, currency = 'UF') => (currency === 'CLP' ? fmtMoney(n) : `UF ${fmtAmount(n, 'UF')}`);
+/** Monto etiquetado en su moneda; no confundir US$ con CLP $. */
+export const fmtCurrency = (n, currency = 'UF') =>
+  currency === 'CLP' ? fmtMoney(n) : `${currency === 'USD' ? 'US$' : 'UF'} ${fmtAmount(n, currency)}`;
 
-export const todayISO = () => new Date().toISOString().slice(0, 10);
+export const todayISO = () => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
+  return parts.year+'-'+parts.month+'-'+parts.day;
+};
 
 /** Suma días a una fecha ISO (YYYY-MM-DD). */
 export function addDaysISO(iso, days) {
-  const d = new Date(`${iso}T00:00:00`);
-  d.setDate(d.getDate() + days);
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + Number(days));
   return d.toISOString().slice(0, 10);
 }
 

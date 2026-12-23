@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   smoke:
-    runs-on: ubuntu-latest
+    # Playwright 1.55 no instala Chromium en Ubuntu 26.04 (ubuntu-latest desde 2026).
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -23,7 +24,7 @@ jobs:
 
       - name: Install Playwright
         run: |
-          npm install --no-save playwright@1.55.0
+          npm install --no-save playwright@1.55.0 docx@9.5.3 jszip@3.10.1
           npx playwright install --with-deps chromium
 
       - name: Start local site
@@ -33,3 +34,8 @@ jobs:
 
       - name: Run browser smoke test
         run: node .github/smoke-test.mjs
+
+      - name: Verify actual HTML-to-PDF A4 layout
+        run: node .github/quote-pdf-layout.test.mjs
+      - name: Verify browser Word download DOCX
+        run: node .github/quote-word-browser.test.mjs

@@ -1,12 +1,13 @@
 import { supabase } from './supabase.js';
 import { isReadOnly, session } from './auth.js';
-import { hydrate as hydrateCrm } from './store.js';
+import { hydrate as hydrateCrm, getLead } from './store.js';
 import { escapeHtml as e, fmtDate, openExternal, toast } from './utils.js';
 
 export const chilecompraState = {
   opportunities: [],
   campaigns: [],
   matches: [],
+  userStates: [],
   marketProfile: null,
   analytics: null,
   analyticsLoading: false,
@@ -23,11 +24,13 @@ export const chilecompraState = {
   query: '',
   results: [],
   sourceCount: 0,
+  searchScope: 'active',
   selectedCampaignId: '',
   selectedId: '',
   detailTab: 'resumen',
   detailLoading: false,
   detailError: '',
+  detailReturnY: 0,
   cmData: null,
   cmLoading: false,
   cmError: '',
@@ -38,7 +41,22 @@ export const chilecompraState = {
   cmSelectedCode: '',
   cmDetail: null,
   cmDetailLoading: false,
+  aiResults: [],
+  aiLoading: false,
+  aiProvider: '',
+  aiMessage: '',
+  aiError: '',
+  onuQuery: '',
+  onuSegment: '',
+  onuResults: [],
+  onuSegments: [],
+  onuTotalCatalog: 0,
+  onuTotalMatches: 0,
+  onuLoading: false,
+  onuError: '',
   sort: 'recent',
+  publicationDatesLoading: false,
+  publicationDatesLimited: false,
   lastSyncAt: ''
 };
 
@@ -47,16 +65,30 @@ export const onChileCompraChange = (fn) => (listeners.add(fn), () => listeners.d
 const notify = () => listeners.forEach((fn) => fn(chilecompraState));
 
 export function clearChileCompra() {
+  publicationDateRun++;
+  publicationDateAttempted.clear();
   Object.assign(chilecompraState, {
-    opportunities: [], campaigns: [], matches: [], marketProfile: null, analytics: null,
+    opportunities: [], campaigns: [], matches: [], userStates: [], marketProfile: null, analytics: null,
     analyticsLoading: false, marketPulse: null, marketPulseLoading: false, loading: false, syncing: false, searching: false,
-    hydrated: false, tab: 'resumen', query: '', results: [], sourceCount: 0,
-    selectedCampaignId: '', selectedId: '', detailTab: 'resumen', detailLoading: false, detailError: '',
+    hydrated: false, tab: 'resumen', query: '', results: [], sourceCount: 0, searchScope: 'active',
+    selectedCampaignId: '', selectedId: '', detailTab: 'resumen', detailLoading: false, detailError: '', detailReturnY: 0,
     cmData: null, cmLoading: false, cmError: '', cmDays: 3, cmQuery: '', cmCampaignId: '', cmView: 'pulso',
     cmSelectedCode: '', cmDetail: null, cmDetailLoading: false,
-    sort: 'recent', lastSyncAt: ''
+    aiResults: [], aiLoading: false, aiProvider: '', aiMessage: '', aiError: '',
+    onuQuery: '', onuSegment: '', onuResults: [], onuSegments: [], onuTotalCatalog: 0, onuTotalMatches: 0, onuLoading: false, onuError: '',
+    sort: 'recent', publicationDatesLoading: false, publicationDatesLimited: false, lastSyncAt: ''
   });
   notify();
+}
+
+// Vigencia comercial: el estado de la API y la fecha límite deben concordar.
+// Fecha sin confirmar = no accionable, aunque puede consultarse en histórico.
+function isActionableOpportunity(o) {
+  const status = normalized(o?.status || '');
+  if (/(cerrad|adjudicad|desiert|revocad|suspendid|anulad|cancelad|finalizad|terminad)/.test(status)) return false;
+  if (status && !/(publicad|activ|abiert|recepcion|oferta)/.test(status)) return false;
+  const closeAt = Date.parse(o?.close_at || '');
+  return Number.isFinite(closeAt) && closeAt > Date.now();
 }
 
 function activeCampaigns() {
@@ -65,6 +97,20 @@ function activeCampaigns() {
 
 function opportunityMap() {
   return new Map(chilecompraState.opportunities.map((o) => [o.id, o]));
+}
+
+function userStateMap() {
+  return new Map(chilecompraState.userStates.map((row) => [row.opportunity_id, row]));
+}
+
+function withUserState(opportunity) {
+  if (!opportunity) return opportunity;
+  const personal = userStateMap().get(opportunity.id);
+  return {
+    ...opportunity,
+    radar_state: personal?.radar_state || 'nuevo',
+    lead_id: personal?.lead_id || null
+  };
 }
 
 function activeCampaignIds() {
@@ -86,10 +132,11 @@ export function chilecompraDashboardStats() {
   const activeIds = new Set(campaigns.map((c) => c.id));
   const byOpportunity = opportunityMap();
   const matches = chilecompraState.matches.filter((m) => activeIds.has(m.campaign_id));
-  const newMatches = matches.filter((m) => !m.reviewed_at && byOpportunity.get(m.opportunity_id)?.radar_state === 'nuevo');
+  const newMatches = matches.filter((m) => !m.reviewed_at && byOpportunity.get(m.opportunity_id)?.radar_state === 'nuevo' && isActionableOpportunity(byOpportunity.get(m.opportunity_id)));
   const newOpportunityIds = new Set(newMatches.map((m) => m.opportunity_id));
   const matchedOpportunityIds = new Set(matches.map((m) => m.opportunity_id));
-  const matchedOpportunities = [...matchedOpportunityIds].map((id) => byOpportunity.get(id)).filter(Boolean);
+  const matchedOpportunities = [...matchedOpportunityIds].map((id) => byOpportunity.get(id)).filter(isActionableOpportunity);
+  const historicalCount = [...matchedOpportunityIds].map((id) => byOpportunity.get(id)).filter(o => o && !isActionableOpportunity(o)).length;
   const buyers = new Set(matchedOpportunities.map((o) => o.buyer_name).filter(Boolean));
   const amount = matchedOpportunities.reduce((sum, o) => sum + Number(o.amount || 0), 0);
   const newByCampaign = Object.fromEntries(
@@ -100,6 +147,8 @@ export function chilecompraDashboardStats() {
   );
   return {
     total: newOpportunityIds.size,
+    vigente: matchedOpportunities.length,
+    historico: historicalCount,
     activeCampaigns: campaigns.length,
     campaigns,
     newByCampaign,
@@ -223,8 +272,8 @@ export function chilecompraLocalBreakdown({ metric = 'publications' } = {}) {
 
 function mergeRows(rows = []) {
   const byCode = new Map(chilecompraState.opportunities.map((o) => [o.external_code, o]));
-  rows.forEach((row) => byCode.set(row.external_code, row));
-  chilecompraState.opportunities = [...byCode.values()];
+  rows.forEach((row) => byCode.set(row.external_code, withUserState(row)));
+  chilecompraState.opportunities = [...byCode.values()].map(withUserState);
 }
 
 export async function hydrateChileCompra() {
@@ -232,19 +281,23 @@ export async function hydrateChileCompra() {
   chilecompraState.loading = true;
   notify();
   try {
-    const [campaigns, opportunities, matches, profile] = await Promise.all([
+    const [campaigns, opportunities, matches, userStates, profile] = await Promise.all([
       supabase.from('chilecompra_campaigns').select('*').order('created_at', { ascending: true }),
       supabase.from('chilecompra_opportunities').select('*').order('updated_at', { ascending: false }).limit(1200),
       supabase.from('chilecompra_campaign_matches').select('*').order('updated_at', { ascending: false }).limit(5000),
+      supabase.from('chilecompra_user_states').select('*').order('updated_at', { ascending: false }),
       supabase.from('chilecompra_market_profiles').select('*').maybeSingle()
     ]);
     if (campaigns.error) throw campaigns.error;
     if (opportunities.error) throw opportunities.error;
     if (matches.error) throw matches.error;
+    if (userStates.error) throw userStates.error;
     if (profile.error && profile.error.code !== 'PGRST116') throw profile.error;
     chilecompraState.campaigns = campaigns.data || [];
-    chilecompraState.opportunities = opportunities.data || [];
     chilecompraState.matches = matches.data || [];
+    chilecompraState.userStates = userStates.data || [];
+    chilecompraState.opportunities = (opportunities.data || []).map(withUserState);
+    chilecompraState.results = chilecompraState.results.map(withUserState);
     chilecompraState.marketProfile = profile.data || null;
     chilecompraState.hydrated = true;
     chilecompraState.lastSyncAt = chilecompraState.matches.map((m) => m.updated_at).filter(Boolean).sort().at(-1) || '';
@@ -256,6 +309,13 @@ export async function hydrateChileCompra() {
 
 async function invokeRadar(body) {
   const { data, error } = await supabase.functions.invoke('chilecompra-radar', { body });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.message || data.error);
+  return data || {};
+}
+
+async function invokeChileCompraFunction(name, body) {
+  const { data, error } = await supabase.functions.invoke(name, { body });
   if (error) throw error;
   if (data?.error) throw new Error(data.message || data.error);
   return data || {};
@@ -357,6 +417,7 @@ async function patchCmCommercialState(code, radarState) {
   if (!organizationId) throw new Error('No se pudo resolver tu organización.');
   const payload = {
     organization_id: organizationId,
+    profile_id: session.user?.id,
     order_code: code,
     radar_state: radarState,
     updated_by: session.user?.id || null,
@@ -364,7 +425,7 @@ async function patchCmCommercialState(code, radarState) {
   };
   const { data, error } = await supabase
     .from('chilecompra_cm_states')
-    .upsert(payload, { onConflict: 'organization_id,order_code' })
+    .upsert(payload, { onConflict: 'organization_id,profile_id,order_code' })
     .select('*')
     .single();
   if (error) throw error;
@@ -391,7 +452,7 @@ async function convertCmToCrm(code) {
   if (chilecompraState.cmSelectedCode === code) {
     await loadCmOrderDetail(code);
   }
-  toast('Orden de Convenio Marco agregada al CRM.');
+  toast('Convenio Marco en gestión de ChileCompra. No se suma al embudo de ventas.');
   return data;
 }
 
@@ -619,11 +680,12 @@ async function saveBusinessProfile(termsText) {
   const terms = parseTerms(termsText);
   const { data, error } = await supabase.from('chilecompra_market_profiles').upsert({
     organization_id: organizationId,
+    profile_id: session.user?.id,
     name: 'Mi negocio',
     query_terms: terms,
     updated_by: session.user?.id || null,
     updated_at: new Date().toISOString()
-  }, { onConflict: 'organization_id' }).select('*').single();
+  }, { onConflict: 'organization_id,profile_id' }).select('*').single();
   if (error) throw error;
   chilecompraState.marketProfile = data;
   chilecompraState.analytics = null;
@@ -641,19 +703,37 @@ function matchedOpportunityIds(campaignId = '') {
 function rowSource() {
   if (chilecompraState.tab === 'coincidencias') {
     const ids = matchedOpportunityIds(chilecompraState.selectedCampaignId);
-    return chilecompraState.opportunities.filter((o) => ids.has(o.id) && o.radar_state !== 'descartado');
+    return chilecompraState.opportunities.filter((o) => ids.has(o.id) && o.radar_state !== 'descartado' && isActionableOpportunity(o));
+  }
+  if (chilecompraState.tab === 'historico') {
+    const ids = matchedOpportunityIds(chilecompraState.selectedCampaignId);
+    return chilecompraState.opportunities.filter(o => ids.has(o.id) && o.radar_state !== 'descartado' && !isActionableOpportunity(o));
   }
   if (chilecompraState.tab === 'guardadas') return chilecompraState.opportunities.filter((o) => o.radar_state === 'guardado');
   if (chilecompraState.tab === 'crm') return chilecompraState.opportunities.filter((o) => o.radar_state === 'crm');
   if (chilecompraState.tab === 'descartadas') return chilecompraState.opportunities.filter((o) => o.radar_state === 'descartado');
-  return chilecompraState.results;
+  return chilecompraState.tab === 'buscar'
+    ? chilecompraState.results
+    : chilecompraState.results;
+}
+
+function officialDateMs(date) {
+  const ms = Date.parse(date || '');
+  return Number.isFinite(ms) ? ms : null;
 }
 
 function filteredRows() {
   const rows = [...rowSource()];
-  rows.sort((a, b) => chilecompraState.sort === 'close'
-    ? String(a.close_at || '9999').localeCompare(String(b.close_at || '9999'))
-    : String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+  const key = chilecompraState.sort === 'close' ? 'close_at' : 'published_at';
+  rows.sort((a, b) => {
+    const first = officialDateMs(a[key]);
+    const second = officialDateMs(b[key]);
+    // Las fechas desconocidas nunca equivalen a una publicación reciente.
+    if (first === null) return second === null ? String(a.external_code || '').localeCompare(String(b.external_code || '')) : 1;
+    if (second === null) return -1;
+    const ordered = key === 'close_at' ? first - second : second - first;
+    return ordered || String(a.external_code || '').localeCompare(String(b.external_code || ''));
+  });
   return rows;
 }
 
@@ -689,15 +769,15 @@ function campaignTags(o) {
 
 function opportunityCard(o) {
   const campaigns = campaignsForOpportunity(o.id);
-  return `<article class="cc-opportunity ${selectedOpportunity()?.id === o.id ? 'is-selected' : ''}" data-cc-select="${o.id}">
+  return `<article class="cc-opportunity ${chilecompraState.selectedId === o.id ? 'is-selected' : ''}" data-cc-select="${o.id}">
     <div class="cc-match-count"><strong>${campaigns.length || '•'}</strong><small>${campaigns.length === 1 ? 'seguimiento' : campaigns.length ? 'seguimientos' : 'búsqueda'}</small></div>
     <div class="cc-opportunity-main">
       <strong class="cc-opportunity-title">${e(o.name)}</strong>
       <span class="cc-buyer">⌂ ${e(o.buyer_name || 'Comprador disponible al abrir el detalle')}</span>
-      <div class="cc-meta-row"><span>ID ${e(o.external_code)}</span><span>${e(o.procurement_type || 'Licitación pública')}</span><span class="cc-open-dot">● ${e(o.status || 'Publicada')}</span></div>
+      <div class="cc-meta-row"><span>ID ${e(o.external_code)}</span><span>${e(o.procurement_type || 'Licitación pública')}</span><span class="cc-open-dot">● ${e(isActionableOpportunity(o) ? 'Vigente para ofertar' : (o.status || 'Plazo no vigente / por verificar'))}</span></div>
       <div class="cc-tags">${campaignTags(o)}${matchedTerms(o).slice(0, 3).map(tag).join('')}</div>
     </div>
-    <div class="cc-opportunity-side"><small>Cierre</small><strong>${o.close_at ? fmtDate(o.close_at.slice(0, 10)) : 'Sin fecha'}</strong><small>Monto estimado</small><strong>${e(amountLabel(o))}</strong></div>
+    <div class="cc-opportunity-side"><small>Publicación</small><strong>${o.published_at ? fmtDate(o.published_at.slice(0, 10)) : 'No informada'}</strong><small>Cierre</small><strong>${o.close_at ? fmtDate(o.close_at.slice(0, 10)) : 'Sin fecha'}</strong><small>Monto estimado</small><strong>${e(amountLabel(o))}</strong></div>
     <span class="cc-chevron">›</span>
   </article>`;
 }
@@ -716,6 +796,80 @@ function detailDate(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
   return date.toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+
+/** Datos clave: fechas de la API original antes de timestamps normalizados sin zona. */
+function tenderKeyDates(o) {
+  const dates = rawValue(o, ['Fechas']) || {};
+  return {
+    published: dates.FechaPublicacion || rawValue(o, ['FechaPublicacion']) || o.published_at || '',
+    close: dates.FechaCierre || rawValue(o, ['FechaCierre']) || o.close_at || ''
+  };
+}
+
+function formatTenderChipDate(value, { includeTime = false } = {}) {
+  if (value == null || String(value).trim() === '') return 'No informada';
+  const raw = String(value).trim();
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2}))?/);
+  if (iso) {
+    const [, year, month, day, hour, minute] = iso;
+    const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+    if (date.getUTCFullYear() !== Number(year) || date.getUTCMonth() + 1 !== Number(month) || date.getUTCDate() !== Number(day)) return 'No informada';
+    return day+'/'+month+'/'+year+(includeTime && hour != null ? ' · '+hour+':'+minute : '');
+  }
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return 'No informada';
+  return parsed.toLocaleString('es-CL', includeTime
+    ? { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }
+    : { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+function tenderStage(o, dates) {
+  const explicit = [rawValue(o, ['EtapaActual']), rawValue(o, ['Etapa']), rawValue(o, ['Fase'])]
+    .find(value => typeof value === 'string' && value.trim() && !/^\d+$/.test(value.trim()));
+  if (explicit) return { label: explicit.trim(), estimated: false };
+  const status = normalized(o.status || '');
+  if (/(anulad|revocad|desiert|adjudicad|finalizad|terminad)/.test(status)) return { label: 'Proceso finalizado', estimated: true };
+  if (/(suspendid)/.test(status)) return { label: 'Proceso suspendido', estimated: true };
+  if (/(cerrad)/.test(status)) return { label: 'Ofertas cerradas', estimated: true };
+  const closeValue = o.close_at || dates.close;
+  const closeAt = closeValue ? Date.parse(closeValue) : NaN;
+  if (/(publicad|activ|abiert|recepcion|oferta)/.test(status) && Number.isFinite(closeAt)) {
+    return { label: closeAt > Date.now() ? 'Recepción de ofertas' : 'Plazo de ofertas vencido', estimated: true };
+  }
+  return { label: 'Por verificar', estimated: true };
+}
+
+function tenderRemainingChip(o, dates) {
+  if (!isActionableOpportunity(o)) return '';
+  const close = o.close_at || dates.close;
+  const remainingMs = close ? Date.parse(close) - Date.now() : NaN;
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return '';
+  const hours = remainingMs / 3600000;
+  const label = hours < 24 ? 'Cierra en menos de 24 h' : 'Quedan ' + Math.ceil(hours / 24) + ' días';
+  const urgency = hours <= 48 ? 'urgent' : 'active';
+  return `<span class="cc-tender-chip cc-tender-chip--${urgency}" title="Tiempo aproximado hasta el cierre">${e(label)}</span>`;
+}
+
+function tenderKeyChips(o) {
+  const dates = tenderKeyDates(o);
+  const stage = tenderStage(o, dates);
+  const status = String(o.status || '').trim();
+  const end = o.close_at || dates.close;
+  const deadlineExpired = end && Number.isFinite(Date.parse(end)) && Date.parse(end) <= Date.now();
+  const stateClass = deadlineExpired ? 'ended'
+    : /(publicad|activ|abiert)/.test(normalized(status)) ? 'open'
+    : /(suspendid|cerrad)/.test(normalized(status)) ? 'warning' : 'neutral';
+  return `<div class="cc-tender-key-chips" aria-label="Datos principales de la licitación">
+    <span class="cc-tender-chip">ID ${e(o.external_code || 'No informado')}</span>
+    <span class="cc-tender-chip">${e(o.procurement_type || 'Tipo no informado')}</span>
+    <span class="cc-tender-chip cc-tender-chip--${stateClass}">● ${e(status || 'No informado')}</span>
+    <span class="cc-tender-chip">Publicada: <strong>${e(formatTenderChipDate(dates.published))}</strong></span>
+    <span class="cc-tender-chip cc-tender-chip--date">Cierre: <strong>${e(formatTenderChipDate(dates.close, { includeTime: true }))}</strong></span>
+    <span class="cc-tender-chip cc-tender-chip--stage" title="${stage.estimated ? 'Estimación según el estado y la fecha de cierre, no una fase confirmada por ChileCompra' : 'Etapa informada por Mercado Público'}">${stage.estimated ? 'Etapa estimada' : 'Etapa'}: <strong>${e(stage.label)}</strong></span>
+    ${tenderRemainingChip(o, dates)}
+  </div>`;
 }
 
 function detailText(value, fallback = 'No informado') {
@@ -797,36 +951,81 @@ function detailItemsBlock(o) {
           <div><dt>Cantidad</dt><dd>${e(detailText(item.Cantidad))} ${e(item.UnidadMedida || '')}</dd></div>
           <div><dt>Categoría</dt><dd>${e(detailText(item.Categoria))}</dd></div>
           <div><dt>Descripción</dt><dd>${e(detailText(item.Descripcion))}</dd></div>
-          ${item.CodigoProducto ? `<div><dt>Código producto</dt><dd>${e(String(item.CodigoProducto))}</dd></div>` : ''}
+          ${item.CodigoProducto ? `<div><dt>Código ONU</dt><dd><button type="button" class="cc-onu-code-link" data-cc-onu-code="${e(String(item.CodigoProducto))}">${e(String(item.CodigoProducto))}</button></dd></div>` : ''}
         </dl>
       </article>`).join('')}
     </div>
   </section>`;
 }
 
+function documentUrl(doc) {
+  if (!doc || typeof doc !== 'object') return '';
+  const direct = [
+    doc.Url, doc.URL, doc.url, doc.Enlace, doc.enlace, doc.Link, doc.link,
+    doc.Href, doc.href, doc.Ruta, doc.ruta, doc.UrlArchivo, doc.URLArchivo,
+    doc.Descarga, doc.descarga
+  ].find((value) => /^https?:\/\//i.test(String(value || '').trim()));
+  if (direct) return String(direct).trim();
+
+  for (const value of Object.values(doc)) {
+    if (typeof value === 'string' && /^https?:\/\//i.test(value.trim())) return value.trim();
+  }
+  return '';
+}
+
 function detailDocumentsBlock(o) {
   const docs = rawValue(o, ['Documentos']) || rawValue(o, ['Adjuntos']) || rawValue(o, ['Archivos']);
   const list = Array.isArray(docs) ? docs : Array.isArray(docs?.Listado) ? docs.Listado : [];
-  return `<section class="cc-detail-block">
-    <h4>Documentos y bases</h4>
+  return `<section class="cc-detail-block cc-documents-block">
+    <div class="cc-detail-block-title">
+      <div><h4>Bases y documentos</h4><span>Archivos oficiales asociados a la licitación.</span></div>
+
+    </div>
     ${list.length
-      ? `<div class="cc-detail-items">${list.map((doc) => `<article><div><strong>${e(doc.Nombre || doc.nombre || doc.Descripcion || 'Documento')}</strong></div></article>`).join('')}</div>`
-      : '<div class="cc-api-note"><strong>Los archivos adjuntos no vienen en esta respuesta de la API de licitaciones.</strong><span>La ficha sí entrega datos del proceso e ítems. Para revisar bases, anexos y archivos oficiales debes abrir la ficha pública de Mercado Público.</span></div>'}
-    <button type="button" class="ghost-btn cc-open-public-record" data-cc-market>Abrir ficha pública y documentos ↗</button>
+      ? `<div class="cc-document-list">${list.map((doc,index) => {
+          const name = doc?.Nombre || doc?.nombre || doc?.Descripcion || doc?.descripcion || doc?.Titulo || `Documento ${index + 1}`;
+          const url = documentUrl(doc);
+          return `<article class="cc-document-row">
+            <span class="cc-document-icon" aria-hidden="true">▤</span>
+            <div><strong>${e(name)}</strong><small>${url ? 'Documento oficial disponible' : 'Documento informado por Mercado Público'}</small></div>
+            ${url ? `<a class="ghost-btn cc-document-open" href="${e(url)}" target="_blank" rel="noopener noreferrer">Ver ↗</a>` : ''}
+          </article>`;
+        }).join('')}</div>`
+      : `<div class="cc-api-note">
+          <strong>La API pública no entrega los archivos adjuntos de esta licitación.</strong>
+          <span>La ficha oficial puede mostrar el proceso, pero la descarga de bases y anexos depende del acceso habilitado por Mercado Público. El CRM no debe prometer documentos que la fuente pública no expone.</span>
+        </div>`}
+    ${!list.length ? `<p class="muted cc-docs-source-note">Si el enlace a la ficha oficial no funciona, busca en Mercado Público usando el código <strong>${e(o.external_code || '')}</strong>. <button type="button" class="link-btn" data-cc-market-search>Buscar por ID ↗</button></p>` : ''}
   </section>`;
 }
 
 function detailBody(o) {
+  if (chilecompraState.detailTab === 'ia') {
+    const result = aiResultMap().get(o.id);
+    return `<section class="cc-detail-section cc-detail-ai">
+      <div class="cc-section-head">
+        <div><h4>IA comercial</h4><p>Encaje con TaskFlow y Neoff usando la información pública disponible.</p></div>
+        <button type="button" class="primary-btn" data-cc-ai-one="${e(o.id)}" ${chilecompraState.aiLoading ? 'disabled' : ''}>${result ? 'Reanalizar' : 'Analizar'}</button>
+      </div>
+      ${result ? aiRecommendationCard(result,o) : '<div class="cc-api-note"><strong>Sin análisis todavía</strong><span>La IA no asumirá que leyó documentos que Mercado Público no haya expuesto; evaluará título, descripción, comprador, ítems, códigos ONU y condiciones disponibles.</span></div>'}
+    </section>`;
+  }
   if (chilecompraState.detailTab === 'coincidencias') {
     const campaigns = campaignsForOpportunity(o.id);
     const terms = matchedTerms(o);
     return `<section class="cc-detail-section"><h4>Seguimientos que encontraron esta publicación</h4><div class="cc-tags">${campaigns.length ? campaigns.map((c) => tag(c.name)).join('') : '<span class="muted">Resultado de búsqueda manual.</span>'}</div><h4>Términos coincidentes</h4><div class="cc-tags">${terms.length ? terms.map(tag).join('') : '<span class="muted">Sin términos asociados.</span>'}</div></section>`;
   }
   if (chilecompraState.detailTab === 'requisitos') {
-    return `<section class="cc-detail-section">${detailConditionsBlock(o)}${detailBuyerBlock(o)}${detailDatesBlock(o)}</section>`;
+    return `<section class="cc-detail-section">${detailConditionsBlock(o)}</section>`;
   }
   if (chilecompraState.detailTab === 'documentos') {
-    return `<section class="cc-detail-section">${detailItemsBlock(o)}${detailDocumentsBlock(o)}</section>`;
+    return `<section class="cc-detail-section">${detailDocumentsBlock(o)}</section>`;
+  }
+  if (chilecompraState.detailTab === 'items') {
+    return `<section class="cc-detail-section">${detailItemsBlock(o)}</section>`;
+  }
+  if (chilecompraState.detailTab === 'fechas') {
+    return `<section class="cc-detail-section">${detailDatesBlock(o)}</section>`;
   }
   const description = o.description
     || (chilecompraState.detailLoading
@@ -834,16 +1033,12 @@ function detailBody(o) {
       : chilecompraState.detailError
         ? 'No pudimos completar la ficha desde Mercado Público.'
         : 'Mercado Público no informó una descripción para esta licitación.');
-  const published = o.published_at
-    ? fmtDate(o.published_at.slice(0, 10))
-    : (chilecompraState.detailLoading ? 'Cargando…' : 'No informada');
   return `<section class="cc-detail-section">
     ${chilecompraState.detailLoading ? '<div class="cc-detail-loading"><span class="cc-search-spinner"></span><span>Cargando ficha completa…</span></div>' : ''}
     ${chilecompraState.detailError ? `<div class="cc-detail-warning"><strong>No se pudo completar la ficha</strong><span>${e(chilecompraState.detailError)}</span><button type="button" class="ghost-btn" data-cc-detail-retry>Reintentar</button></div>` : ''}
-    <div class="cc-detail-facts"><div><small>Cierre</small><strong>${o.close_at ? fmtDate(o.close_at.slice(0, 10)) : 'Sin fecha'}</strong></div><div><small>Monto estimado</small><strong>${e(amountLabel(o))}</strong></div><div><small>Publicación</small><strong>${published}</strong></div></div>
+    <div class="cc-detail-facts"><div><small>Monto estimado</small><strong>${e(amountLabel(o))}</strong></div></div>
     <h4>Descripción</h4><p class="cc-description">${e(description)}</p>
     ${detailBuyerBlock(o)}
-    ${detailDatesBlock(o)}
     <h4>Seguimientos relacionados</h4><div class="cc-tags">${campaignTags(o) || '<span class="muted">Búsqueda manual.</span>'}</div>
   </section>`;
 }
@@ -854,19 +1049,28 @@ function detailPanel(o) {
   return `<aside class="cc-detail">
     <div class="cc-detail-head"><div class="cc-detail-campaign-summary"><strong>${campaigns.length}</strong><span>${campaigns.length === 1 ? 'seguimiento coincide' : 'seguimientos coinciden'}</span></div><button type="button" class="icon-btn" data-cc-save="${o.id}" aria-label="Guardar oportunidad">♡</button></div>
     <h2>${e(o.name)}</h2><p class="cc-detail-buyer">⌂ ${e(o.buyer_name || (chilecompraState.detailLoading ? 'Cargando comprador…' : 'Comprador no informado'))}</p>
-    <div class="cc-meta-row"><span>ID ${e(o.external_code)}</span><span>${e(o.procurement_type || 'Licitación pública')}</span><span class="cc-open-dot">● ${e(o.status || 'Publicada')}</span></div>
-    <div class="cc-detail-tabs">${[['resumen','Resumen'],['requisitos','Condiciones'],['documentos','Ítems y documentos'],['coincidencias','Coincidencias']].map(([id,label]) => `<button type="button" data-cc-detail-tab="${id}" class="${chilecompraState.detailTab === id ? 'active' : ''}">${label}</button>`).join('')}</div>
+    ${tenderKeyChips(o)}
+    <div class="cc-detail-tabs">${[
+      ['resumen','Resumen'],
+      ['documentos','Bases y documentos'],
+      ['requisitos','Condiciones'],
+      ['items','Ítems'],
+      ['fechas','Fechas'],
+      ['ia','IA'],
+      ['coincidencias','Coincidencias']
+    ].map(([id,label]) => `<button type="button" data-cc-detail-tab="${id}" class="${chilecompraState.detailTab === id ? 'active' : ''}">${label}</button>`).join('')}</div>
     ${detailBody(o)}
-    <div class="cc-detail-actions">${o.radar_state === 'crm' ? '<button type="button" class="primary-btn" disabled>✓ Ya está en CRM</button>' : `<button type="button" class="primary-btn" data-cc-crm="${o.id}">▣ Agregar al CRM</button>`}<button type="button" class="ghost-btn" data-cc-save="${o.id}">${o.radar_state === 'guardado' ? '✓ Guardada' : '♡ Guardar'}</button><button type="button" class="ghost-btn" data-cc-discard="${o.id}">⊘ Descartar</button><button type="button" class="link-btn cc-market-link" data-cc-market>Ver en ChileCompra ↗</button></div>
+    <div class="cc-detail-actions">${o.radar_state === 'crm' ? (o.lead_id && getLead(o.lead_id) ? `<button type="button" class="primary-btn" data-action="open-detail" data-id="${e(o.lead_id)}">Abrir ficha de gestión</button>` : '<button type="button" class="primary-btn" disabled>✓ En gestión</button>') : `<button type="button" class="primary-btn" data-cc-crm="${o.id}">▣ Gestionar licitación</button>`}<button type="button" class="ghost-btn" data-cc-save="${o.id}">${o.radar_state === 'guardado' ? '✓ Guardada' : '♡ Guardar'}</button><button type="button" class="ghost-btn" data-cc-discard="${o.id}">⊘ Descartar</button><button type="button" class="link-btn cc-market-link" data-cc-market>Intentar abrir ficha oficial ↗</button></div>
   </aside>`;
 }
 
 function resultHeading(rows) {
   if (chilecompraState.searching) return 'Buscando licitaciones activas…';
   if (chilecompraState.tab === 'buscar') return chilecompraState.query ? `${rows.length} resultados para “${e(chilecompraState.query)}”` : 'Escribe una búsqueda para comenzar';
+  if (chilecompraState.tab === 'historico') return `${rows.length} licitaciones para análisis histórico`;
   if (chilecompraState.tab === 'coincidencias') {
     const campaign = chilecompraState.campaigns.find((c) => c.id === chilecompraState.selectedCampaignId);
-    return campaign ? `${rows.length} coincidencias · ${e(campaign.name)}` : `${rows.length} coincidencias`;
+    return campaign ? `${rows.length} vigentes · ${e(campaign.name)}` : `${rows.length} licitaciones vigentes`;
   }
   return `${rows.length} oportunidades`;
 }
@@ -940,26 +1144,51 @@ function campaignRow(c, stats, { controls = true } = {}) {
 }
 
 function dashboardNav(stats) {
+  const opportunityTabs = new Set(['coincidencias','historico','guardadas','crm','buscar']);
+  const activeSection = chilecompraState.tab === 'resumen'
+    ? 'resumen'
+    : chilecompraState.tab === 'onu'
+      ? 'onu'
+      : chilecompraState.tab === 'ia'
+        ? 'ia'
+      : chilecompraState.tab === 'campanas'
+        ? 'campanas'
+        : opportunityTabs.has(chilecompraState.tab)
+          ? 'oportunidades'
+          : 'mercado';
+
   const primary = [
-    ['resumen','Resumen',''],
-    ['convenio','Convenio Marco',''],
-    ['coincidencias','Coincidencias',stats.total],
-    ['campanas','Seguimientos',stats.activeCampaigns],
-    ['buscar','Buscar','']
+    ['resumen','Resumen','resumen'],
+    ['ia','IA','ia'],
+    ['coincidencias','Oportunidades','oportunidades'],
+    ['campanas','Seguimientos','campanas'],
+    ['mercado','Mercado','mercado'],
+    ['onu','Códigos ONU','onu']
   ];
-  const secondary = [
-    ['mercado','Mercado Chile'],
-    ['compradores','Compradores'],
-    ['guardadas','Guardadas'],
-    ['crm','En CRM']
-  ];
-  return `<div class="cc-dashboard-nav">
-    <nav class="cc-tabs cc-dashboard-tabs">
-      ${primary.map(([id,label,count]) => `<button type="button" data-cc-tab="${id}" class="${chilecompraState.tab === id ? 'active' : ''}">${label}${count !== '' ? ` <span>(${count})</span>` : ''}</button>`).join('')}
+
+  const secondary = activeSection === 'oportunidades'
+    ? [
+        ['coincidencias','Vigentes',stats.vigente],
+        ['historico','Histórico',stats.historico],
+        ['guardadas','Guardadas',''],
+        ['crm','En CRM',''],
+        ['buscar','Buscar','']
+      ]
+    : activeSection === 'mercado'
+      ? [
+          ['mercado','Mercado Chile',''],
+          ['compradores','Compradores',''],
+          ['convenio','Convenio Marco','']
+        ]
+      : [];
+
+  return `<div class="cc-dashboard-nav cc-dashboard-nav--grouped">
+    <nav class="cc-tabs cc-dashboard-tabs cc-dashboard-tabs--primary" aria-label="Secciones ChileCompra">
+      ${primary.map(([id,label,section]) => `<button type="button" data-cc-tab="${id}" class="${activeSection === section ? 'active' : ''}">${label}</button>`).join('')}
     </nav>
-    <nav class="cc-secondary-nav" aria-label="Herramientas ChileCompra">
-      ${secondary.map(([id,label]) => `<button type="button" data-cc-tab="${id}" class="${chilecompraState.tab === id ? 'active' : ''}">${label}</button>`).join('')}
-    </nav>
+    ${secondary.length ? `<nav class="cc-secondary-nav cc-secondary-nav--context" aria-label="${activeSection === 'mercado' ? 'Mercado' : 'Oportunidades'}">
+      ${secondary.map(([id,label,count]) => `<button type="button" data-cc-tab="${id}" class="${chilecompraState.tab === id ? 'active' : ''}">${label}${count !== '' ? `<span class="cc-nav-count">${count}</span>` : ''}</button>`).join('')}
+    </nav>` : ''}
   </div>`;
 }
 
@@ -968,8 +1197,28 @@ function sharedDialogs() {
   <dialog id="ccBusinessDialog" class="modal cc-campaign-dialog"><form id="ccBusinessForm" class="modal-card"><div class="modal-head"><div><h2>Mi negocio</h2><p>Define el universo estratégico que quieres estudiar, independiente de tus seguimientos.</p></div><button type="button" class="icon-btn" data-cc-dialog-close="ccBusinessDialog" aria-label="Cerrar">×</button></div><div class="form-grid"><label class="span-2">Palabras o frases de tu negocio<textarea id="ccBusinessTerms" rows="6" placeholder="software operacional, IoT, trazabilidad, telemetría...">${e((chilecompraState.marketProfile?.query_terms || []).join(', '))}</textarea></label></div><div class="modal-actions"><button type="button" class="ghost-btn" data-cc-dialog-close="ccBusinessDialog">Cancelar</button><button type="submit" class="primary-btn">Guardar perfil</button></div></form></dialog>`;
 }
 
+function renderPrimarySearch() {
+  const query = String(chilecompraState.query || '').trim();
+  const quickSearches = ['Municipalidad de San Bernardo', 'mantenimiento de ascensores', 'telemetría', '1509-5-L114'];
+  return `<section class="cc-main-search" aria-label="Buscador principal de ChileCompra">
+    <div class="cc-main-search-head">
+      <div><span class="cc-eyebrow">Buscador de Mercado Público</span><h2>Encuentra licitaciones</h2><p>Busca por código, nombre de licitación, institución compradora, producto o servicio.</p></div>
+      <span class="cc-main-search-note">Búsqueda directa · Sin crear seguimientos</span>
+    </div>
+    <form id="ccGlobalSearch" class="cc-search-form cc-main-search-form" role="search">
+      <div class="cc-search-field"><span aria-hidden="true">⌕</span>
+        <input id="ccGlobalQuery" type="search" aria-label="Buscar licitaciones por código, nombre, institución o palabra clave" placeholder="Código, nombre, institución o palabra clave…" value="${e(query)}" autocomplete="off" required minlength="2">
+      </div>
+      <button type="submit" class="primary-btn" ${chilecompraState.searching ? 'disabled' : ''}>${chilecompraState.searching ? 'Buscando…' : 'Buscar licitaciones'}</button>
+    </form>
+    <div class="cc-quick-searches cc-main-search-suggestions"><span>Ejemplos:</span>
+      ${quickSearches.map((term) => `<button type="button" data-cc-quick-search="${e(term)}">${e(term)}</button>`).join('')}
+    </div>
+    <p class="cc-main-search-footnote">Por nombre, institución o palabra clave se consultan las licitaciones activas. Por código exacto también se pueden consultar licitaciones históricas.</p>
+  </section>`;
+}
 function renderSummaryDashboard(stats) {
-  const hasMatches = stats.total > 0;
+  const hasMatches = stats.vigente > 0;
   const onboarding = !stats.activeCampaigns
     ? `<section class="cc-dashboard-card cc-getting-started">
         <span class="cc-eyebrow">Empieza aquí</span>
@@ -985,8 +1234,8 @@ function renderSummaryDashboard(stats) {
 
   const radar = stats.activeCampaigns
     ? (hasMatches
-      ? `<div class="cc-kpi-grid"><button type="button" data-cc-tab="coincidencias"><strong>${stats.total}</strong><span>Coincidencias nuevas</span></button><button type="button" data-cc-tab="campanas"><strong>${stats.activeCampaigns}</strong><span>Seguimientos activos</span></button><div><strong>${stats.buyers}</strong><span>Compradores detectados</span></div><div><strong>${compactAmount(stats.amount)}</strong><span>Monto observado</span></div></div>`
-      : `<section class="cc-dashboard-card cc-zero-state"><div><span class="cc-eyebrow">Radar al día</span><h3>No hay coincidencias nuevas</h3><p>Tus ${stats.activeCampaigns} seguimiento${stats.activeCampaigns === 1 ? '' : 's'} están activos. Puedes buscar novedades ahora o revisar sus términos si esperabas más resultados.</p></div><div class="cc-zero-actions"><button type="button" class="primary-btn" data-cc-tab="campanas">Revisar seguimientos</button><button type="button" class="ghost-btn" data-cc-tab="buscar">Hacer búsqueda puntual</button></div></section>`)
+      ? `<div class="cc-kpi-grid"><button type="button" data-cc-tab="coincidencias"><strong>${stats.total}</strong><span>Nuevas vigentes</span></button><button type="button" data-cc-tab="campanas"><strong>${stats.activeCampaigns}</strong><span>Seguimientos activos</span></button><div><strong>${stats.buyers}</strong><span>Compradores detectados</span></div><div><strong>${compactAmount(stats.amount)}</strong><span>Monto observado</span></div></div>`
+      : `<section class="cc-dashboard-card cc-zero-state"><div><span class="cc-eyebrow">Radar al día</span><h3>Sin oportunidades vigentes detectadas</h3><p>Tus ${stats.activeCampaigns} seguimiento${stats.activeCampaigns === 1 ? '' : 's'} están activos. Las licitaciones vencidas quedan en Histórico. Puedes buscar novedades ahora o revisar sus términos.</p></div><div class="cc-zero-actions"><button type="button" class="primary-btn" data-cc-tab="campanas">Revisar seguimientos</button><button type="button" class="ghost-btn" data-cc-tab="buscar">Hacer búsqueda puntual</button></div></section>`)
     : '';
 
   const followups = stats.activeCampaigns
@@ -999,6 +1248,7 @@ function renderSummaryDashboard(stats) {
   return `<section class="cc-dashboard">
     ${onboarding}
     ${radar}
+    ${stats.activeCampaigns ? `<section class="cc-dashboard-card"><div class="cc-section-head"><div><h3>Oportunidades para accionar</h3><p>Primero licitaciones con plazo de recepción vigente. Las cerradas y sin fecha confirmada se consultan aparte.</p></div><button type="button" class="primary-btn" data-cc-tab="coincidencias">Ver ${stats.vigente} vigentes</button></div><div class="cc-zero-actions"><button type="button" class="ghost-btn" data-cc-tab="historico">Histórico (${stats.historico})</button><button type="button" class="ghost-btn" data-cc-tab="ia">¿Qué dice la IA?</button></div></section>` : ''}
     ${followups}
     <section class="cc-dashboard-card cc-market-pulse-card">
       <div class="cc-section-head">
@@ -1012,6 +1262,150 @@ function renderSummaryDashboard(stats) {
 
 function renderCampaignsDashboard(stats) {
   return `<section class="cc-dashboard"><section class="cc-dashboard-card"><div class="cc-section-head"><div><h3>Seguimientos</h3><p>Cada seguimiento es una búsqueda automática. Puedes activarlo, pausarlo o abrir sus coincidencias.</p></div><button type="button" class="primary-btn" data-cc-campaign-new>+ Crear seguimiento</button></div><div class="cc-user-campaign-list">${chilecompraState.campaigns.length ? chilecompraState.campaigns.map((c) => campaignRow(c, stats, { controls: true })).join('') : '<div class="cc-empty"><strong>Sin seguimientos</strong><span>Crea la primera búsqueda automática para empezar.</span></div>'}</div></section></section>`;
+}
+
+function aiCandidates() {
+  const active = activeCampaignIds();
+  const matchedIds = new Set(
+    chilecompraState.matches
+      .filter(m => active.has(m.campaign_id))
+      .map(m => m.opportunity_id)
+  );
+  const base = chilecompraState.opportunities
+    .filter(o => isActionableOpportunity(o) && o.radar_state !== 'descartado' && (matchedIds.has(o.id) || o.radar_state === 'guardado' || o.radar_state === 'crm'));
+  const rows = base.length ? base : chilecompraState.opportunities.filter(o => isActionableOpportunity(o) && o.radar_state !== 'descartado');
+  return [...new Map(rows.map(o => [o.id,o])).values()]
+    .sort((a,b)=>{
+      const ad=a.close_at ? new Date(a.close_at).getTime() : Number.MAX_SAFE_INTEGER;
+      const bd=b.close_at ? new Date(b.close_at).getTime() : Number.MAX_SAFE_INTEGER;
+      return ad-bd;
+    })
+    .slice(0,25);
+}
+
+function aiResultMap() {
+  return new Map((chilecompraState.aiResults || []).map(r => [r.id,r]));
+}
+
+async function analyzeChileCompraWithAi({ opportunityId = '' } = {}) {
+  const all = aiCandidates();
+  const selected = opportunityId
+    ? [...chilecompraState.results, ...chilecompraState.opportunities].filter((o,index,arr)=>o.id===opportunityId && arr.findIndex(x=>x.id===o.id)===index)
+    : all;
+  if (!selected.length) return toast('No hay oportunidades cargadas para analizar.', 'error');
+
+  chilecompraState.aiLoading = true;
+  chilecompraState.aiError = '';
+  rerender();
+
+  try {
+    const opportunities = selected.map(o=>({
+      id:o.id,
+      external_code:o.external_code,
+      name:o.name,
+      description:o.description || '',
+      buyer_name:o.buyer_name || '',
+      procurement_type:o.procurement_type || '',
+      amount:o.amount || 0,
+      close_at:o.close_at || '',
+      items: rawValue(o,['Items']) || null
+    }));
+    const data = await invokeChileCompraFunction('chilecompra-ai', { opportunities });
+    const previous = aiResultMap();
+    (data.results || []).forEach(r => previous.set(r.id,r));
+    chilecompraState.aiResults = [...previous.values()];
+    chilecompraState.aiProvider = data.provider || '';
+    chilecompraState.aiMessage = data.message || '';
+    return data;
+  } catch (err) {
+    chilecompraState.aiError = err?.message || 'No se pudo completar el análisis IA.';
+    throw err;
+  } finally {
+    chilecompraState.aiLoading = false;
+    rerender();
+  }
+}
+
+function aiTone(recommendation='') {
+  if (recommendation === 'TaskFlow') return 'taskflow';
+  if (recommendation === 'Neoff') return 'neoff';
+  if (recommendation === 'Ambos') return 'both';
+  return 'none';
+}
+
+function aiRecommendationCard(result, opportunity) {
+  if (!opportunity) return '';
+  const risks = Array.isArray(result?.risks) ? result.risks : [];
+  return `<article class="cc-ai-opportunity cc-ai-opportunity--${aiTone(result?.recommendation)}">
+    <div class="cc-ai-opportunity-head">
+      <div>
+        <span class="cc-ai-fit">${e(result?.recommendation || 'Pendiente')}</span>
+        <strong>${e(opportunity.name || opportunity.external_code)}</strong>
+        <small>${e(opportunity.buyer_name || 'Comprador no informado')} · ${e(opportunity.external_code || '')}</small>
+      </div>
+      <div class="cc-ai-confidence"><b>${Number(result?.confidence || 0)}%</b><span>encaje</span></div>
+    </div>
+    <p>${e(result?.why || 'Sin análisis todavía.')}</p>
+    ${risks.length ? `<div class="cc-ai-risks"><b>Atención</b>${risks.map(r=>`<span>${e(r)}</span>`).join('')}</div>` : ''}
+    <div class="cc-ai-next"><b>Siguiente paso</b><span>${e(result?.nextStep || 'Revisar la oportunidad.')}</span></div>
+    <div class="cc-ai-actions">
+      <button type="button" class="ghost-btn" data-cc-select="${e(opportunity.id)}">Abrir licitación</button>
+      <button type="button" class="link-btn" data-cc-ai-one="${e(opportunity.id)}">Reanalizar</button>
+    </div>
+  </article>`;
+}
+
+function renderAiDashboard() {
+  const candidates = aiCandidates();
+  const map = aiResultMap();
+  const analyzed = candidates
+    .map(o=>({opportunity:o,result:map.get(o.id)}))
+    .filter(x=>x.result)
+    .sort((a,b)=>Number(b.result.confidence||0)-Number(a.result.confidence||0));
+
+  const counts = {
+    taskflow: analyzed.filter(x=>x.result.recommendation==='TaskFlow').length,
+    neoff: analyzed.filter(x=>x.result.recommendation==='Neoff').length,
+    both: analyzed.filter(x=>x.result.recommendation==='Ambos').length,
+    no: analyzed.filter(x=>x.result.recommendation==='No recomendar').length
+  };
+
+  return `<section class="cc-dashboard cc-ai-dashboard">
+    <section class="cc-dashboard-card cc-ai-hero">
+      <div class="cc-section-head">
+        <div>
+          <span class="cc-eyebrow">IA comercial</span>
+          <h3>Qué recomienda la IA para licitaciones vigentes</h3>
+          <p>Compara las licitaciones con el alcance real de TaskFlow y Neoff. No supone que leyó bases o adjuntos que Mercado Público no expone.</p>
+        </div>
+        <button type="button" class="primary-btn" data-cc-ai-run ${chilecompraState.aiLoading || !candidates.length ? 'disabled' : ''}>
+          ${chilecompraState.aiLoading ? 'Analizando…' : (analyzed.length ? 'Actualizar análisis' : 'Analizar con GPT')}
+        </button>
+      </div>
+
+      ${chilecompraState.aiProvider ? `<div class="cc-ai-provider"><span class="cc-ai-dot"></span><strong>${chilecompraState.aiProvider.startsWith('gpt') ? 'GPT conectado' : 'Motor comercial local'}</strong><span>${e(chilecompraState.aiProvider)}</span></div>` : ''}
+      ${chilecompraState.aiMessage ? `<div class="cc-api-note"><strong>Configuración IA</strong><span>${e(chilecompraState.aiMessage)}</span></div>` : ''}
+      ${chilecompraState.aiError ? `<div class="cc-detail-warning"><strong>Error de análisis</strong><span>${e(chilecompraState.aiError)}</span></div>` : ''}
+
+      <div class="cc-ai-businesses">
+        <div><b>TaskFlow</b><span>OT digitales · terreno · mantenimiento · activos · inventario · trazabilidad · reportes.</span></div>
+        <div><b>Neoff</b><span>IoT · sensores · telemetría · monitoreo en tiempo real · integración de dispositivos.</span></div>
+      </div>
+    </section>
+
+    <section class="cc-dashboard-card">
+      <div class="cc-kpi-grid cc-ai-kpis">
+        <div><strong>${counts.taskflow}</strong><span>TaskFlow</span></div>
+        <div><strong>${counts.neoff}</strong><span>Neoff</span></div>
+        <div><strong>${counts.both}</strong><span>Ambos</span></div>
+        <div><strong>${counts.no}</strong><span>No priorizar</span></div>
+      </div>
+      <div class="cc-section-head"><div><h3>Recomendaciones</h3><p>${analyzed.length ? analyzed.length + ' oportunidades analizadas.' : candidates.length + ' oportunidades listas para analizar.'}</p></div></div>
+      ${chilecompraState.aiLoading ? '<div class="cc-empty">La IA está comparando las oportunidades con TaskFlow y Neoff…</div>' :
+        analyzed.length ? `<div class="cc-ai-list">${analyzed.map(x=>aiRecommendationCard(x.result,x.opportunity)).join('')}</div>`
+        : `<div class="cc-empty"><strong>Aún no hay análisis</strong><span>Presiona “Analizar con GPT” para priorizar las oportunidades cargadas.</span></div>`}
+    </section>
+  </section>`;
 }
 
 function renderMarketDashboard() {
@@ -1031,6 +1425,102 @@ function renderMarketDashboard() {
   </section>`;
 }
 
+
+function onuHierarchy(code='') {
+  const digits=String(code).replace(/\D/g,'');
+  if (digits.length<6) return [];
+  return [
+    ['Segmento',digits.slice(0,2)+'000000'],
+    ['Familia',digits.slice(0,4)+'0000'],
+    ['Clase',digits.slice(0,6)+'00'],
+    ...(digits.length>=8 ? [['Producto / servicio',digits.slice(0,8)]] : [])
+  ];
+}
+
+async function loadOnuCatalog({ query = chilecompraState.onuQuery, segment = chilecompraState.onuSegment } = {}) {
+  chilecompraState.onuLoading = true;
+  chilecompraState.onuError = '';
+  rerender();
+  try {
+    const data = await invokeChileCompraFunction('unspsc-search', { query, segment, limit: 250 });
+    chilecompraState.onuResults = data.results || [];
+    chilecompraState.onuSegments = data.segments || [];
+    chilecompraState.onuTotalCatalog = Number(data.totalCatalog || 0);
+    chilecompraState.onuTotalMatches = Number(data.totalMatches || 0);
+    return data;
+  } catch (err) {
+    chilecompraState.onuError = err?.message || 'No se pudo consultar el catálogo UNSPSC.';
+    throw err;
+  } finally {
+    chilecompraState.onuLoading = false;
+    rerender();
+  }
+}
+
+function renderOnuDashboard() {
+  const rows = chilecompraState.onuResults || [];
+  const segments = chilecompraState.onuSegments || [];
+  return `<section class="cc-dashboard">
+    <section class="cc-dashboard-card cc-onu-hero">
+      <div class="cc-section-head">
+        <div>
+          <span class="cc-eyebrow">Clasificación UNSPSC · Código ONU</span>
+          <h3>Catálogo ONU completo</h3>
+          <p>Busca por código, producto, clase, familia o segmento. ChileCompra recomienda usar el código ONU/UNSPSC equivalente para tus productos y servicios.</p>
+        </div>
+        <span class="cc-onu-total">${chilecompraState.onuTotalCatalog ? chilecompraState.onuTotalCatalog.toLocaleString('es-CL') + ' códigos' : 'Catálogo completo'}</span>
+      </div>
+
+      <form id="ccOnuSearch" class="cc-onu-search">
+        <input id="ccOnuQuery" type="search" value="${e(chilecompraState.onuQuery)}" placeholder="Ej. software, telemetría, 8111, luminaria...">
+        <button type="submit" class="primary-btn" ${chilecompraState.onuLoading ? 'disabled' : ''}>${chilecompraState.onuLoading ? 'Buscando…' : 'Buscar'}</button>
+      </form>
+
+      ${segments.length ? `<div class="cc-onu-segments">
+        <button type="button" data-cc-onu-segment="" class="${!chilecompraState.onuSegment ? 'active' : ''}">Todos</button>
+        ${segments.map(seg=>`<button type="button" data-cc-onu-segment="${e(seg.code)}" class="${chilecompraState.onuSegment===seg.code?'active':''}" title="${e(seg.name)}"><b>${e(seg.code)}</b><span>${e(seg.name)}</span></button>`).join('')}
+      </div>` : ''}
+
+      <div class="cc-api-note">
+        <strong>Fuente y alcance</strong>
+        <span>La referencia consultable en español contiene el catálogo completo disponible en la fuente de datos. Para validar vigencia o un código específico, usa el buscador oficial UNSPSC / UNGM.</span>
+      </div>
+      <div class="cc-onu-official-actions">
+        <button type="button" class="ghost-btn" data-cc-external="https://www.ungm.org/Public/UNSPSC">Validar en UNSPSC / UNGM ↗</button>
+      </div>
+    </section>
+
+    <section class="cc-dashboard-card">
+      <div class="cc-section-head">
+        <div>
+          <h3>${chilecompraState.onuQuery || chilecompraState.onuSegment ? 'Resultados del catálogo' : 'Explora por segmento'}</h3>
+          <p>${chilecompraState.onuQuery || chilecompraState.onuSegment
+            ? chilecompraState.onuTotalMatches.toLocaleString('es-CL') + ' coincidencia(s).'
+            : 'Selecciona un segmento o busca por palabra/código para revisar productos y servicios.'}</p>
+        </div>
+      </div>
+
+      ${chilecompraState.onuError ? `<div class="cc-detail-warning"><strong>No se pudo cargar el catálogo</strong><span>${e(chilecompraState.onuError)}</span></div>` : ''}
+
+      ${chilecompraState.onuLoading ? '<div class="cc-empty">Consultando códigos ONU…</div>' :
+        rows.length ? `<div class="cc-onu-list">${rows.map(row=>`
+          <article class="cc-onu-row">
+            <div class="cc-onu-code">${e(row.code)}</div>
+            <div class="cc-onu-copy">
+              <strong>${e(row.name || 'Producto o servicio')}</strong>
+              <span>${e(row.className || '')}</span>
+              <small>${e(row.familyName || '')} · ${e(row.segmentName || '')}</small>
+            </div>
+            <div class="cc-onu-hierarchy">${onuHierarchy(row.code).map(([label,code])=>`<span><b>${e(label)}</b>${e(code)}</span>`).join('')}</div>
+          </article>`).join('')}</div>`
+        : (chilecompraState.onuQuery || chilecompraState.onuSegment)
+          ? '<div class="cc-empty"><strong>Sin resultados</strong><span>Prueba con un término más amplio o revisa otro segmento.</span></div>'
+          : '<div class="cc-empty"><strong>Catálogo listo</strong><span>Busca un producto, servicio o código ONU.</span></div>'}
+
+      ${rows.length >= 250 ? '<p class="muted">Mostrando los primeros 250 resultados. Refina la búsqueda para ver un conjunto más específico.</p>' : ''}
+    </section>
+  </section>`;
+}
 
 function cmMetricBars(rows = [], { valueKey = 'total', labelKey = 'name', limit = 7, currency = 'CLP' } = {}) {
   const selected = rows.filter((row) => Number(row?.[valueKey] || 0) > 0).slice(0, limit);
@@ -1234,7 +1724,7 @@ function renderCmOrderPage() {
           </dl></article>`).join('') : '<div class="cc-empty">La API todavía no devolvió el detalle de ítems para esta orden.</div>'}</div>
         </section>
         <div class="cc-detail-actions cc-cm-detail-actions">
-          <button type="button" class="primary-btn" data-cm-crm="${e(order.code)}" ${state==='crm'?'disabled':''}>${state==='crm'?'✓ Ya está en CRM':'Agregar al CRM'}</button>
+          ${state==='crm' && order.commercial_state?.lead_id && getLead(order.commercial_state.lead_id) ? `<button type="button" class="primary-btn" data-action="open-detail" data-id="${e(order.commercial_state.lead_id)}">Abrir ficha de gestión</button>` : `<button type="button" class="primary-btn" data-cm-crm="${e(order.code)}" ${state==='crm'?'disabled':''}>${state==='crm'?'✓ En gestión':'Gestionar Convenio Marco'}</button>`}
           <button type="button" class="ghost-btn" data-cm-state="guardado" data-cm-code="${e(order.code)}">${state==='guardado'?'✓ Guardada':'♡ Guardar'}</button>
           <button type="button" class="ghost-btn" data-cm-state="descartado" data-cm-code="${e(order.code)}">⊘ Descartar</button>
         </div>
@@ -1268,39 +1758,25 @@ function renderOpportunityWorkspace(stats) {
   const isSearch = chilecompraState.tab === 'buscar';
   const query = String(chilecompraState.query || '').trim();
   const sourceCount = Number(chilecompraState.sourceCount || 0);
-  const quickSearches = ['luminarias LED', 'telemetría', 'software SaaS', 'IoT', 'mantenimiento industrial', 'climatización'];
-
-  const searchExperience = isSearch ? `
-    <section class="cc-search-hero">
-      <div class="cc-search-copy">
-        <span class="cc-eyebrow">Búsqueda puntual</span>
-        <h3>¿Qué quieres encontrar?</h3>
-        <p>Busca una licitación por producto, servicio, necesidad o código.</p>
-      </div>
-      <form id="ccTraditionalSearch" class="cc-search-form">
-        <div class="cc-search-field">
-          <span aria-hidden="true">⌕</span>
-          <input id="ccSearch" type="search" placeholder="Ej. luminarias LED, telemetría, software..." value="${e(query)}" autocomplete="off">
-        </div>
-        <button type="submit" class="primary-btn" ${chilecompraState.searching ? 'disabled' : ''}>${chilecompraState.searching ? 'Buscando…' : 'Buscar'}</button>
-      </form>
-      <div class="cc-quick-searches">
-        <span>Prueba con:</span>
-        ${quickSearches.map((term) => `<button type="button" data-cc-quick-search="${e(term)}">${e(term)}</button>`).join('')}
-      </div>
-    </section>` : '';
+  const publicationKnown = rows.filter((o) => officialDateMs(o.published_at) !== null).length;
+  const publicationNotice = chilecompraState.sort === 'recent'
+    ? ` · ${publicationKnown} de ${rows.length} con fecha de publicación${chilecompraState.publicationDatesLoading ? ' · Consultando fechas oficiales…' : publicationKnown < rows.length ? ' · Sin fecha al final' : ''}`
+    : '';
+  const coverage = chilecompraState.searchScope === 'code'
+    ? 'Consulta exacta por código, sin restricción de estado.'
+    : sourceCount ? `Buscamos entre ${sourceCount.toLocaleString('es-CL')} licitaciones activas.` : 'Consulta sobre licitaciones activas.';
 
   const searchResults = isSearch
     ? chilecompraState.searching
-      ? '<section class="cc-search-state cc-search-loading"><span class="cc-search-spinner"></span><strong>Buscando en Mercado Público</strong><small>Estamos revisando las licitaciones activas.</small></section>'
+      ? '<section class="cc-search-state cc-search-loading"><span class="cc-search-spinner"></span><strong>Buscando en Mercado Público</strong><small>Consultando Mercado Público según el término ingresado.</small></section>'
       : !query
-        ? '<section class="cc-search-state"><strong>Empieza con una búsqueda</strong><small>No necesitas crear un seguimiento para consultar ChileCompra.</small></section>'
+        ? '<section class="cc-search-state"><strong>Escribe tu búsqueda arriba</strong><small>Puedes buscar por código, nombre, institución o palabras clave.</small></section>'
         : rows.length
-          ? `<section class="cc-search-results-head"><div><strong>${rows.length} resultado${rows.length === 1 ? '' : 's'} para “${e(query)}”</strong><small>${sourceCount ? `Buscamos dentro de ${sourceCount.toLocaleString('es-CL')} licitaciones activas.` : 'Resultados encontrados en Mercado Público.'}</small></div><div class="cc-search-result-actions"><button type="button" class="ghost-btn" data-cc-follow-search>Crear seguimiento</button><select id="ccSort" aria-label="Ordenar oportunidades"><option value="recent" ${chilecompraState.sort === 'recent' ? 'selected' : ''}>Más recientes</option><option value="close" ${chilecompraState.sort === 'close' ? 'selected' : ''}>Cierre más próximo</option></select></div></section><div class="cc-opportunity-list">${rows.map(opportunityCard).join('')}</div>`
+          ? `<section class="cc-search-results-head"><div><strong>${rows.length} resultado${rows.length === 1 ? '' : 's'} para “${e(query)}”</strong><small>${coverage}${publicationNotice}</small></div><div class="cc-search-result-actions"><button type="button" class="ghost-btn" data-cc-follow-search>Crear seguimiento</button><select id="ccSort" aria-label="Ordenar oportunidades"><option value="recent" ${chilecompraState.sort === 'recent' ? 'selected' : ''}>Más recientes</option><option value="close" ${chilecompraState.sort === 'close' ? 'selected' : ''}>Cierre más próximo</option></select></div></section><div class="cc-opportunity-list">${rows.map(opportunityCard).join('')}</div>`
           : `<section class="cc-search-state cc-search-empty">
               <span class="cc-search-empty-icon">⌕</span>
               <strong>No encontramos resultados para “${e(query)}”</strong>
-              <small>${sourceCount ? `Revisamos ${sourceCount.toLocaleString('es-CL')} licitaciones activas.` : ''} Prueba con menos palabras o un término más general.</small>
+              <small>${coverage} Prueba con menos palabras o un término más general.</small>
               <div class="cc-search-empty-actions">
                 <button type="button" class="primary-btn" data-cc-focus-search>Modificar búsqueda</button>
                 <button type="button" class="ghost-btn" data-cc-follow-search>Crear seguimiento con este término</button>
@@ -1309,15 +1785,28 @@ function renderOpportunityWorkspace(stats) {
     : '';
 
   return `<section class="cc-workspace">
-    ${searchExperience}
-    ${!isSearch && chilecompraState.tab === 'coincidencias' && stats.campaigns.length ? `<div class="cc-campaign-filter"><button type="button" data-cc-campaign-filter="" class="${!chilecompraState.selectedCampaignId ? 'active' : ''}">Todas</button>${stats.campaigns.map((c) => `<button type="button" data-cc-campaign-filter="${c.id}" class="${chilecompraState.selectedCampaignId === c.id ? 'active' : ''}">${e(c.name)} <b>${stats.newByCampaign[c.id] || 0}</b></button>`).join('')}</div>` : ''}
-    ${isSearch ? searchResults : `<div class="cc-results-toolbar"><strong class="cc-result-title">${resultHeading(rows)}</strong><select id="ccSort" aria-label="Ordenar oportunidades"><option value="recent" ${chilecompraState.sort === 'recent' ? 'selected' : ''}>Más recientes</option><option value="close" ${chilecompraState.sort === 'close' ? 'selected' : ''}>Cierre más próximo</option></select></div>${chilecompraState.sourceCount ? `<p class="cc-result-count">Consulta sobre ${chilecompraState.sourceCount.toLocaleString('es-CL')} licitaciones activas.</p>` : ''}<div class="cc-opportunity-list">${rows.length ? rows.map(opportunityCard).join('') : '<div class="cc-empty">No hay resultados para esta vista.</div>'}</div>`}
+    ${!isSearch && chilecompraState.sort === 'recent' && rows.length ? `<p class="cc-result-count">Más recientes = fecha de publicación · ${rows.filter(o=>officialDateMs(o.published_at)!==null).length} de ${rows.length} con fecha oficial${chilecompraState.publicationDatesLoading ? ' · Consultando las faltantes…' : ' · Sin fecha al final'}</p>` : ''}
+    ${!isSearch && ['coincidencias','historico'].includes(chilecompraState.tab) && stats.campaigns.length ? `<div class="cc-campaign-filter"><button type="button" data-cc-campaign-filter="" class="${!chilecompraState.selectedCampaignId ? 'active' : ''}">Todas</button>${stats.campaigns.map((c) => `<button type="button" data-cc-campaign-filter="${c.id}" class="${chilecompraState.selectedCampaignId === c.id ? 'active' : ''}">${e(c.name)} ${chilecompraState.tab === 'historico' ? '' : `<b>${stats.newByCampaign[c.id] || 0}</b>`}</button>`).join('')}</div>` : ''}
+    ${!isSearch && chilecompraState.tab === 'historico' ? '<div class="cc-api-note"><strong>Análisis histórico</strong><span>Licitaciones cerradas, finalizadas o sin plazo verificable. No son oportunidades abiertas para postular. Úsalas para investigar compradores y futuras necesidades.</span></div>' : ''}
+    ${isSearch ? searchResults : `<div class="cc-results-toolbar"><strong class="cc-result-title">${resultHeading(rows)}</strong><select id="ccSort" aria-label="Ordenar oportunidades"><option value="recent" ${chilecompraState.sort === 'recent' ? 'selected' : ''}>Más recientes</option><option value="close" ${chilecompraState.sort === 'close' ? 'selected' : ''}>Cierre más próximo</option></select></div>${chilecompraState.tab === 'buscar' && chilecompraState.sourceCount ? `<p class="cc-result-count">Consulta sobre ${chilecompraState.sourceCount.toLocaleString('es-CL')} licitaciones activas.</p>` : ''}<div class="cc-opportunity-list">${rows.length ? rows.map(opportunityCard).join('') : '<div class="cc-empty">No hay resultados para esta vista.</div>'}</div>`}
   </section>`;
+}
+
+function detailReturnLabel() {
+  if (chilecompraState.tab === 'buscar') return 'Resultados de búsqueda';
+  if (chilecompraState.tab === 'historico') return 'Histórico';
+  if (chilecompraState.tab === 'guardadas') return 'Guardadas';
+  if (chilecompraState.tab === 'crm') return 'En CRM';
+  if (chilecompraState.tab === 'coincidencias') {
+    const campaign = chilecompraState.campaigns.find((row) => row.id === chilecompraState.selectedCampaignId);
+    return campaign ? `Coincidencias · ${campaign.name}` : 'Coincidencias';
+  }
+  return 'Oportunidades';
 }
 
 function renderOpportunityPage(o) {
   if (!o) return '<section class="cc-detail-page"><div class="cc-empty">No pudimos cargar esta licitación.</div></section>';
-  const context = chilecompraState.tab === 'buscar' ? 'Resultados de búsqueda' : chilecompraState.tab === 'coincidencias' ? 'Coincidencias' : 'ChileCompra';
+  const context = detailReturnLabel();
   return `<section class="cc-detail-page">
     <div class="cc-detail-page-toolbar">
       <button type="button" class="cc-back-btn" data-cc-detail-back>← Volver a ${e(context)}</button>
@@ -1340,22 +1829,75 @@ function renderInner() {
     ? 'Última revisión ' + new Date(chilecompraState.lastSyncAt).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })
     : stats.activeCampaigns ? 'Listo para buscar novedades' : 'Sin revisión reciente';
 
-  const toolbar = isCm ? '' : `<section class="cc-module-toolbar ${isSearch ? 'cc-module-toolbar--search' : ''}">
+  const showToolbar = !isCm && !isSearch && stats.activeCampaigns > 0 && !['campanas','onu'].includes(chilecompraState.tab);
+  const toolbar = showToolbar ? `<section class="cc-module-toolbar">
     <span class="cc-updated"><i></i>${updated}</span>
     <div class="cc-module-actions">
-      ${stats.activeCampaigns && !isSearch ? `<button type="button" class="ghost-btn" data-cc-sync ${chilecompraState.syncing ? 'disabled' : ''}>↻ ${chilecompraState.syncing ? 'Buscando…' : 'Buscar novedades'}</button>` : ''}
-      ${!isSearch ? '<button type="button" class="primary-btn" data-cc-campaign-new>+ Crear seguimiento</button>' : ''}
+      <button type="button" class="ghost-btn" data-cc-sync ${chilecompraState.syncing ? 'disabled' : ''}>↻ ${chilecompraState.syncing ? 'Buscando…' : 'Buscar novedades'}</button>
     </div>
-  </section>`;
+  </section>` : '';
 
   const content = chilecompraState.tab === 'resumen' ? renderSummaryDashboard(stats)
+    : chilecompraState.tab === 'ia' ? renderAiDashboard()
     : chilecompraState.tab === 'campanas' ? renderCampaignsDashboard(stats)
     : chilecompraState.tab === 'mercado' ? renderMarketDashboard()
     : chilecompraState.tab === 'compradores' ? renderBuyersDashboard()
     : chilecompraState.tab === 'convenio' ? renderConvenioMarcoDashboard()
+    : chilecompraState.tab === 'onu' ? renderOnuDashboard()
     : renderOpportunityWorkspace(stats);
 
-  return `${toolbar}${dashboardNav(stats)}${content}${sharedDialogs()}`;
+  return `${renderPrimarySearch()}${toolbar}${dashboardNav(stats)}${content}${sharedDialogs()}`;
+}
+
+
+/**
+ * Recupera la subpantalla de ChileCompra tras una recarga del CRM.
+ * Restaura las búsquedas consultando nuevamente la API, sin almacenar resultados
+ * ni fichas de terceros en el navegador.
+ */
+export async function restoreChileCompraLocation(saved) {
+  if (!saved || typeof saved !== 'object') return;
+  const validTabs = new Set(['resumen','ia','coincidencias','historico','guardadas','crm',
+    'descartadas','buscar','campanas','mercado','compradores','convenio','onu']);
+  chilecompraState.tab = validTabs.has(saved.tab) ? saved.tab : 'resumen';
+  chilecompraState.query = String(saved.query || '').slice(0,250);
+  chilecompraState.sort = saved.sort === 'close' ? 'close' : 'recent';
+  chilecompraState.selectedCampaignId = String(saved.selectedCampaignId || '');
+  chilecompraState.detailTab = String(saved.detailTab || 'resumen');
+  chilecompraState.selectedId = '';
+  chilecompraState.cmView = String(saved.cmView || 'pulso');
+  chilecompraState.cmDays = [3,7,14,30,60,90].includes(Number(saved.cmDays)) ? Number(saved.cmDays) : 3;
+  chilecompraState.cmQuery = String(saved.cmQuery || '').slice(0,250);
+  chilecompraState.cmCampaignId = String(saved.cmCampaignId || '');
+  chilecompraState.cmSelectedCode = '';
+  chilecompraState.onuQuery = String(saved.onuQuery || '').slice(0,150);
+  chilecompraState.onuSegment = String(saved.onuSegment || '').slice(0,50);
+  chilecompraState.analyticsUniverse = String(saved.analyticsUniverse || 'general');
+  chilecompraState.analyticsMetric = String(saved.analyticsMetric || 'publications');
+  chilecompraState.analyticsGroupBy = String(saved.analyticsGroupBy || 'industry');
+
+  if (chilecompraState.tab === 'buscar' && chilecompraState.query.trim().length >= 2) {
+    try { await runTraditionalSearch(chilecompraState.query); }
+    catch (err) { console.warn('No se pudo recuperar la búsqueda anterior', err); }
+  } else if (chilecompraState.tab === 'convenio') {
+    try {
+      await loadConvenioMarco();
+      if (saved.cmSelectedCode) await loadCmOrderDetail(String(saved.cmSelectedCode));
+    } catch (err) { console.warn('No se pudo recuperar la orden de Convenio Marco', err); }
+  } else if (chilecompraState.tab === 'onu') {
+    try { await loadOnuCatalog({query:chilecompraState.onuQuery,segment:chilecompraState.onuSegment}); }
+    catch (err) { console.warn('No se pudo recuperar el catálogo ONU', err); }
+  }
+
+  const opportunity = [...chilecompraState.results, ...chilecompraState.opportunities]
+    .find(row => row.id === saved.selectedId || (saved.selectedCode && row.external_code === saved.selectedCode));
+  if (opportunity) {
+    chilecompraState.selectedId = opportunity.id;
+    chilecompraState.detailTab = String(saved.detailTab || 'resumen');
+    rerender();
+    try { await loadDetail(opportunity.id); }
+    catch (err) { console.warn('No se pudo recuperar la ficha seleccionada', err); }
+  } else rerender();
 }
 
 export function renderChileCompra() {
@@ -1367,31 +1909,95 @@ function rerender() {
   if (root) root.innerHTML = renderInner();
 }
 
+
+// La API devuelve fechas de publicación solo al consultar cada código.
+// Se enriquecen por lotes pequeños para no bloquear el listado ni saturar ChileCompra.
+let publicationDateRun = 0;
+const publicationDateAttempted = new Set();
+function startPublicationDateEnrichment() {
+  const run = ++publicationDateRun;
+  chilecompraState.publicationDatesLoading = false;
+  if (chilecompraState.sort !== 'recent' || !['buscar', 'coincidencias', 'historico', 'guardadas', 'crm'].includes(chilecompraState.tab)) return;
+  const pending = filteredRows()
+    .filter(o => o.external_code && officialDateMs(o.published_at) === null && !publicationDateAttempted.has(o.external_code))
+    .slice(0, 60)
+    .map(o => o.external_code);
+  if (!pending.length) return;
+  chilecompraState.publicationDatesLoading = true;
+  chilecompraState.publicationDatesLimited = false;
+  rerender();
+  void (async () => {
+    try {
+      for (let offset = 0; offset < pending.length; offset += 5) {
+        if (run !== publicationDateRun) return;
+        const batch = pending.slice(offset, offset + 5);
+        const data = await invokeRadar({ action: 'publication_dates', codes: batch });
+        if (run !== publicationDateRun) return;
+        if (!data.rateLimited) batch.forEach(code => publicationDateAttempted.add(code));
+        else (data.results || []).forEach(row => publicationDateAttempted.add(row.external_code));
+        const map = new Map((data.results || []).filter(x => x.external_code && x.published_at).map(x => [x.external_code, x]));
+        if (map.size) {
+          const mergeDate = (o) => {
+            const found = map.get(o.external_code);
+            return found ? { ...o, published_at: found.published_at, close_at: found.close_at || o.close_at } : o;
+          };
+          chilecompraState.results = chilecompraState.results.map(mergeDate);
+          chilecompraState.opportunities = chilecompraState.opportunities.map(mergeDate);
+          notify();
+          rerender();
+        }
+        if (data.rateLimited) {
+          chilecompraState.publicationDatesLimited = true;
+          break;
+        }
+      }
+    } catch (err) {
+      console.warn('No se pudieron completar todas las fechas de publicación de ChileCompra', err);
+      chilecompraState.publicationDatesLimited = true;
+    } finally {
+      if (run === publicationDateRun) {
+        chilecompraState.publicationDatesLoading = false;
+        rerender();
+      }
+    }
+  })();
+}
+
 export async function runTraditionalSearch(query) {
-  const clean = query.trim();
+  const clean = String(query || '').trim();
+  if (chilecompraState.searching) return;
   if (clean.length < 2) return toast('Escribe al menos 2 caracteres para buscar.', 'error');
+  publicationDateRun++;
+  publicationDateAttempted.clear();
+  chilecompraState.publicationDatesLoading = false;
   chilecompraState.query = clean;
   chilecompraState.tab = 'buscar';
   chilecompraState.searching = true;
   chilecompraState.selectedId = '';
+  chilecompraState.results = [];
+  chilecompraState.sourceCount = 0;
+  chilecompraState.searchScope = 'active';
   rerender();
   try {
     const data = await invokeRadar({ action: 'search', query: clean });
-    chilecompraState.results = data.results || [];
+    chilecompraState.results = (data.results || []).map(withUserState);
     chilecompraState.sourceCount = Number(data.sourceCount || 0);
+    chilecompraState.searchScope = data.scope === 'code' ? 'code' : 'active';
     mergeRows(chilecompraState.results);
   } finally {
     chilecompraState.searching = false;
     notify();
     rerender();
   }
+  startPublicationDateEnrichment();
 }
 
 function replaceEverywhere(updated) {
+  const merged = withUserState(updated);
   const oi = chilecompraState.opportunities.findIndex((o) => o.id === updated.id);
-  if (oi >= 0) chilecompraState.opportunities[oi] = updated;
+  if (oi >= 0) chilecompraState.opportunities[oi] = merged;
   const ri = chilecompraState.results.findIndex((o) => o.id === updated.id);
-  if (ri >= 0) chilecompraState.results[ri] = updated;
+  if (ri >= 0) chilecompraState.results[ri] = merged;
 }
 
 async function markReviewed(id) {
@@ -1414,7 +2020,12 @@ async function loadDetail(id, { force = false } = {}) {
     || current.amount != null
     || (current.raw && Object.keys(current.raw).length > 6)
   );
-  if (!force && current.detail_loaded && hasUsefulDetail) return;
+  if (!force && current.detail_loaded && hasUsefulDetail) {
+    chilecompraState.detailLoading = false;
+    chilecompraState.detailError = '';
+    rerender();
+    return;
+  }
 
   chilecompraState.detailLoading = true;
   chilecompraState.detailError = '';
@@ -1440,9 +2051,29 @@ async function loadDetail(id, { force = false } = {}) {
 
 async function patchOpportunity(id, patch) {
   if (isReadOnly()) return toast('Tu perfil es de solo lectura.', 'error');
-  const { data, error } = await supabase.from('chilecompra_opportunities').update(patch).eq('id', id).select('*').single();
+  const organizationId = session.profile?.organization_id;
+  const profileId = session.user?.id;
+  if (!organizationId || !profileId) throw new Error('No se pudo resolver tu perfil.');
+  const current = chilecompraState.userStates.find((row) => row.opportunity_id === id);
+  const payload = {
+    organization_id: organizationId,
+    profile_id: profileId,
+    opportunity_id: id,
+    radar_state: patch.radar_state || current?.radar_state || 'nuevo',
+    lead_id: patch.lead_id ?? current?.lead_id ?? null,
+    updated_at: patch.updated_at || new Date().toISOString()
+  };
+  const { data, error } = await supabase
+    .from('chilecompra_user_states')
+    .upsert(payload, { onConflict: 'organization_id,profile_id,opportunity_id' })
+    .select('*')
+    .single();
   if (error) throw error;
-  replaceEverywhere(data);
+  const idx = chilecompraState.userStates.findIndex((row) => row.opportunity_id === id);
+  if (idx >= 0) chilecompraState.userStates[idx] = data;
+  else chilecompraState.userStates.push(data);
+  const canonical = [...chilecompraState.opportunities, ...chilecompraState.results].find((o) => o.id === id);
+  if (canonical) replaceEverywhere(canonical);
   notify();
   rerender();
 }
@@ -1452,7 +2083,7 @@ async function convertToCrm(id) {
   const { data, error } = await supabase.rpc('chilecompra_convert_opportunity', { p_opportunity_id: id });
   if (error) throw error;
   await Promise.all([hydrateCrm(), hydrateChileCompra()]);
-  toast('Oportunidad agregada al CRM.');
+  toast('Licitación en gestión de ChileCompra. No se suma al embudo de ventas.');
   return data;
 }
 
@@ -1481,7 +2112,13 @@ export function mountChileCompraView() {
   root.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     try {
-      if (ev.target.id === 'ccTraditionalSearch') return await runTraditionalSearch(document.getElementById('ccSearch')?.value || '');
+      if (ev.target.id === 'ccGlobalSearch') return await runTraditionalSearch(document.getElementById('ccGlobalQuery')?.value || '');
+      if (ev.target.id === 'ccOnuSearch') {
+        chilecompraState.onuQuery = document.getElementById('ccOnuQuery')?.value?.trim() || '';
+        chilecompraState.onuSegment = '';
+        await loadOnuCatalog();
+        return;
+      }
       if (ev.target.id === 'ccCmSearch') {
         chilecompraState.cmQuery = document.getElementById('ccCmQuery')?.value?.trim() || '';
         await loadConvenioMarco();
@@ -1512,6 +2149,42 @@ export function mountChileCompraView() {
   });
 
   root.addEventListener('click', async (ev) => {
+    const external = ev.target.closest('[data-cc-external]');
+    if (external) { openExternal(external.dataset.ccExternal); return; }
+
+    if (ev.target.closest('[data-cc-ai-run]')) {
+      try { await analyzeChileCompraWithAi(); }
+      catch (err) { toast(err.message || 'No se pudo analizar con IA.', 'error'); }
+      return;
+    }
+
+    const aiOne = ev.target.closest('[data-cc-ai-one]');
+    if (aiOne) {
+      try { await analyzeChileCompraWithAi({ opportunityId: aiOne.dataset.ccAiOne || '' }); }
+      catch (err) { toast(err.message || 'No se pudo analizar esta oportunidad.', 'error'); }
+      return;
+    }
+
+    const onuSegment = ev.target.closest('[data-cc-onu-segment]');
+    if (onuSegment) {
+      chilecompraState.onuSegment = onuSegment.dataset.ccOnuSegment || '';
+      chilecompraState.onuQuery = '';
+      try { await loadOnuCatalog(); }
+      catch (err) { toast(err.message || 'No se pudo consultar códigos ONU.', 'error'); }
+      return;
+    }
+
+    const onuCode = ev.target.closest('[data-cc-onu-code]');
+    if (onuCode) {
+      chilecompraState.selectedId = '';
+      chilecompraState.onuQuery = onuCode.dataset.ccOnuCode || '';
+      chilecompraState.onuSegment = '';
+      chilecompraState.tab = 'onu';
+      rerender();
+      try { await loadOnuCatalog(); } catch (err) { toast(err.message || 'No se pudo consultar el código ONU.', 'error'); }
+      return;
+    }
+
     const close = ev.target.closest('[data-cc-dialog-close]');
     if (close) { document.getElementById(close.dataset.ccDialogClose)?.close(); return; }
     if (ev.target.closest('[data-cc-campaign-new]')) {
@@ -1596,7 +2269,7 @@ export function mountChileCompraView() {
       return;
     }
     if (ev.target.closest('[data-cc-focus-search]')) {
-      const input = document.getElementById('ccSearch');
+      const input = document.getElementById('ccGlobalQuery');
       input?.focus();
       input?.select?.();
       return;
@@ -1622,6 +2295,7 @@ export function mountChileCompraView() {
       chilecompraState.tab = 'coincidencias';
       chilecompraState.selectedId = '';
       rerender();
+      startPublicationDateEnrichment();
       return;
     }
     const campaignFilter = ev.target.closest('[data-cc-campaign-filter]');
@@ -1629,13 +2303,18 @@ export function mountChileCompraView() {
       chilecompraState.selectedCampaignId = campaignFilter.dataset.ccCampaignFilter || '';
       chilecompraState.selectedId = '';
       rerender();
+      startPublicationDateEnrichment();
       return;
     }
     const select = ev.target.closest('[data-cc-select]');
     if (select) {
+      publicationDateRun++;
+      chilecompraState.publicationDatesLoading = false;
+      chilecompraState.detailReturnY = window.scrollY || 0;
       chilecompraState.selectedId = select.dataset.ccSelect;
       chilecompraState.detailTab = 'resumen';
       chilecompraState.detailError = '';
+      rerender();
       await loadDetail(chilecompraState.selectedId);
       return;
     }
@@ -1647,19 +2326,24 @@ export function mountChileCompraView() {
       await runTraditionalSearch(code);
       const match = chilecompraState.results.find((row) => row.external_code === code) || chilecompraState.results[0];
       if (match) {
+        chilecompraState.detailReturnY = window.scrollY || 0;
         chilecompraState.selectedId = match.id;
         chilecompraState.detailTab = 'resumen';
         chilecompraState.detailError = '';
+        rerender();
         await loadDetail(match.id);
       }
       return;
     }
 
     if (ev.target.closest('[data-cc-detail-back]')) {
+      const returnY = Number(chilecompraState.detailReturnY || 0);
       chilecompraState.selectedId = '';
       chilecompraState.detailLoading = false;
       chilecompraState.detailError = '';
       rerender();
+      startPublicationDateEnrichment();
+      requestAnimationFrame(() => window.scrollTo({ top: returnY, behavior: 'instant' }));
       return;
     }
     if (ev.target.closest('[data-cc-detail-retry]')) {
@@ -1677,7 +2361,11 @@ export function mountChileCompraView() {
       if (chilecompraState.tab === 'convenio' && !chilecompraState.cmData && !chilecompraState.cmLoading) {
         try { await loadConvenioMarco(); } catch (err) { toast(err.message || 'No se pudo cargar Convenio Marco.', 'error'); }
       }
+      if (chilecompraState.tab === 'onu' && !chilecompraState.onuSegments.length && !chilecompraState.onuLoading) {
+        try { await loadOnuCatalog({ query:'', segment:'' }); } catch (err) { toast(err.message || 'No se pudo cargar el catálogo ONU.', 'error'); }
+      }
       rerender();
+      startPublicationDateEnrichment();
       return;
     }
     const detailTab = ev.target.closest('[data-cc-detail-tab]');
@@ -1706,12 +2394,22 @@ export function mountChileCompraView() {
     if (discard) { await patchOpportunity(discard.dataset.ccDiscard, { radar_state: 'descartado', updated_at: new Date().toISOString() }); return; }
     const crm = ev.target.closest('[data-cc-crm]');
     if (crm) { await convertToCrm(crm.dataset.ccCrm); rerender(); return; }
+    if (ev.target.closest('[data-cc-market-search]')) {
+      const code = selectedOpportunity()?.external_code || '';
+      if (code && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(code).catch(() => {});
+      }
+      toast('En el buscador oficial, introduce el código: ' + (code || 'no disponible'));
+      openExternal('https://www.mercadopublico.cl/Portal/Modules/Site/Busquedas/BuscadorAvanzado.aspx?qs=1');
+      return;
+    }
     if (ev.target.closest('[data-cc-market]')) {
       const selected = selectedOpportunity();
       const code = selected?.external_code || '';
-      openExternal(code
-        ? `https://buscador.mercadopublico.cl/ficha?code=${encodeURIComponent(code)}`
-        : 'https://buscador.mercadopublico.cl/');
+      if (!code) { toast('La licitación no tiene código oficial para abrir su ficha.', 'error'); return; }
+      // Mercado Público admite históricamente idlicitacion como parámetro; algunas fichas
+      // pueden rechazarlo o redirigir. Se conserva un enlace alternativo para esos casos.
+      openExternal(`https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion=${encodeURIComponent(code)}`);
     }
   });
 
@@ -1725,7 +2423,7 @@ export function mountChileCompraView() {
     try {
       const toggle = ev.target.closest('[data-cc-campaign-toggle]');
       if (toggle) { await toggleCampaign(toggle.dataset.ccCampaignToggle, toggle.checked); rerender(); return; }
-      if (ev.target.id === 'ccSort') { chilecompraState.sort = ev.target.value; chilecompraState.selectedId = ''; rerender(); return; }
+      if (ev.target.id === 'ccSort') { chilecompraState.sort = ev.target.value; chilecompraState.selectedId = ''; rerender(); startPublicationDateEnrichment(); return; }
       if (ev.target.id === 'ccCmDays') {
         chilecompraState.cmDays = Number(ev.target.value || 30);
         await loadConvenioMarco();
@@ -1742,7 +2440,7 @@ export function mountChileCompraView() {
   });
 
   if (!chilecompraState.hydrated && !chilecompraState.loading) {
-    hydrateChileCompra().then(rerender).catch((err) => { console.error(err); toast('No se pudo cargar ChileCompra.', 'error'); });
+    hydrateChileCompra().then(() => { rerender(); startPublicationDateEnrichment(); }).catch((err) => { console.error(err); toast('No se pudo cargar ChileCompra.', 'error'); });
   }
   if (chilecompraState.tab === 'convenio' && !chilecompraState.cmData && !chilecompraState.cmLoading) {
     loadConvenioMarco().catch((err) => { console.error(err); toast('No se pudo cargar Convenio Marco.', 'error'); });

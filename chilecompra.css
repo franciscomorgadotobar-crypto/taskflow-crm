@@ -467,7 +467,7 @@
 .cc-section-head h3 { margin:0; color:#132a4d; font-size:18px; }
 .cc-section-head p { margin:4px 0 0; color:#6b788d; font-size:12px; line-height:1.35; }
 .cc-kpi-grid {
-  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px;
+  display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px;
 }
 .cc-kpi-grid > * {
   min-width:0; min-height:96px; padding:14px; border:1px solid #e0e7f1;
@@ -1243,7 +1243,7 @@
   }
   .cc-dashboard-tabs{
     display:grid!important;
-    grid-template-columns:repeat(4,minmax(0,1fr));
+    grid-template-columns:repeat(5,minmax(0,1fr));
     gap:0!important;
     padding:0!important;
     overflow:visible!important;
@@ -2322,7 +2322,7 @@
 }
 .cc-cm-detail-kpis{
   display:grid;
-  grid-template-columns:repeat(4,minmax(0,1fr));
+  grid-template-columns:repeat(5,minmax(0,1fr));
   gap:8px;
   margin-top:16px;
 }
@@ -2498,3 +2498,477 @@
   }
 }
 /* ---------- End Convenio Marco ---------- */
+
+
+/* ---------- ChileCompra navegación agrupada · 4 secciones ---------- */
+.cc-dashboard-nav--grouped{
+  display:grid;
+  grid-template-columns:1fr;
+  overflow:hidden;
+  border:1px solid var(--cc-border);
+  border-radius:14px;
+  background:var(--surface,#fff);
+}
+.cc-dashboard-tabs--primary{
+  display:grid !important;
+  grid-template-columns:repeat(6,minmax(0,1fr));
+  gap:0 !important;
+  padding:0 !important;
+  overflow:visible !important;
+  border:0 !important;
+}
+.cc-dashboard-tabs--primary button{
+  min-width:0;
+  min-height:50px;
+  padding:0 10px;
+  border:0;
+  border-bottom:3px solid transparent;
+  border-radius:0;
+  background:transparent;
+  color:#5e6e84;
+  font:inherit;
+  font-size:11px;
+  font-weight:700;
+  text-align:center;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.cc-dashboard-tabs--primary button:hover{
+  background:#f7fbff;
+  color:#176fbe;
+}
+.cc-dashboard-tabs--primary button.active{
+  background:#fbfdff;
+  color:#0b70c6;
+  border-bottom-color:#1684e8;
+}
+.cc-secondary-nav--context{
+  min-height:46px;
+  display:flex;
+  align-items:center;
+  gap:6px;
+  padding:6px 10px;
+  border-top:1px solid var(--cc-border);
+  background:#f7faff;
+  overflow-x:auto;
+  scrollbar-width:none;
+}
+.cc-secondary-nav--context::-webkit-scrollbar{display:none}
+.cc-secondary-nav--context button{
+  flex:0 0 auto;
+  min-height:32px;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:6px 10px;
+  border:1px solid transparent;
+  border-radius:9px;
+  background:transparent;
+  color:#66778d;
+  font:inherit;
+  font-size:10px;
+  font-weight:700;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.cc-secondary-nav--context button.active{
+  border-color:#c1dcf5;
+  background:#eaf4ff;
+  color:#0d70c5;
+}
+.cc-nav-count{
+  min-width:19px;
+  height:19px;
+  display:inline-grid;
+  place-items:center;
+  padding:0 5px;
+  border-radius:999px;
+  background:#dceeff;
+  color:#0a68b4;
+  font-size:8px;
+  font-weight:800;
+}
+@media(max-width:700px){
+  .cc-dashboard-nav--grouped{
+    border-radius:12px;
+  }
+  /* Seis destinos visibles sin navegación horizontal escondida en móviles. */
+  .cc-dashboard-tabs--primary{
+    grid-template-columns:repeat(3,minmax(0,1fr));
+  }
+  .cc-dashboard-tabs--primary button{
+    min-width:0;
+    white-space:normal;
+    overflow-wrap:anywhere;
+    padding:8px 3px;
+  }
+  .cc-dashboard-tabs--primary button{
+    min-height:48px;
+    padding:0 4px;
+    font-size:10px;
+  }
+  .cc-secondary-nav--context{
+    min-height:44px;
+    gap:5px;
+    padding:6px 8px;
+  }
+  .cc-secondary-nav--context button{
+    min-height:31px;
+    padding:6px 9px;
+    font-size:9px;
+  }
+}
+:root[data-theme="dark"] .cc-dashboard-nav--grouped{
+  background:var(--v2-panel,#17243a);
+  border-color:var(--v2-line,#2d3b52);
+}
+:root[data-theme="dark"] .cc-dashboard-tabs--primary button{
+  color:#aebbc9;
+}
+:root[data-theme="dark"] .cc-dashboard-tabs--primary button:hover,
+:root[data-theme="dark"] .cc-dashboard-tabs--primary button.active{
+  background:#1c2d43;
+  color:#8fc8ff;
+}
+:root[data-theme="dark"] .cc-secondary-nav--context{
+  background:#142337;
+  border-color:#2d3b52;
+}
+:root[data-theme="dark"] .cc-secondary-nav--context button{
+  color:#aebbc9;
+}
+:root[data-theme="dark"] .cc-secondary-nav--context button.active{
+  background:#203b59;
+  border-color:#345b80;
+  color:#9fd1ff;
+}
+/* ---------- End navegación agrupada ---------- */
+
+
+/* ---------- Expediente de licitación ---------- */
+.cc-detail-tabs{
+  display:flex;
+  gap:4px;
+  overflow-x:auto;
+  overscroll-behavior-inline:contain;
+  scrollbar-width:none;
+}
+.cc-detail-tabs::-webkit-scrollbar{display:none}
+.cc-detail-tabs button{
+  flex:0 0 auto;
+  white-space:nowrap;
+}
+.cc-detail-block-title{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:16px;
+  margin-bottom:12px;
+}
+.cc-detail-block-title>div{
+  display:grid;
+  gap:3px;
+}
+.cc-detail-block-title h4{
+  margin:0;
+}
+.cc-detail-block-title span{
+  color:var(--cc-muted);
+  font-size:10px;
+}
+.cc-document-list{
+  display:grid;
+  gap:8px;
+}
+.cc-document-row{
+  display:grid;
+  grid-template-columns:34px minmax(0,1fr) auto;
+  align-items:center;
+  gap:10px;
+  padding:10px 12px;
+  border:1px solid var(--cc-border);
+  border-radius:11px;
+  background:#fff;
+}
+.cc-document-icon{
+  width:34px;
+  height:34px;
+  display:grid;
+  place-items:center;
+  border-radius:9px;
+  background:#edf6ff;
+  color:#1676c8;
+  font-size:16px;
+}
+.cc-document-row>div{
+  min-width:0;
+  display:grid;
+  gap:2px;
+}
+.cc-document-row strong{
+  overflow:hidden;
+  color:#183455;
+  font-size:11px;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.cc-document-row small{
+  color:var(--cc-muted);
+  font-size:9px;
+}
+.cc-document-open{
+  min-height:34px !important;
+  padding:6px 10px !important;
+  text-decoration:none;
+}
+.cc-open-public-record{
+  margin-top:10px;
+}
+.cc-market-link{
+  opacity:.82;
+}
+@media(max-width:700px){
+  .cc-detail-tabs{
+    margin-inline:-2px;
+    padding-bottom:2px;
+  }
+  .cc-detail-tabs button{
+    min-height:38px;
+    padding-inline:10px;
+    font-size:9px;
+  }
+  .cc-detail-block-title{
+    align-items:stretch;
+    flex-direction:column;
+    gap:8px;
+  }
+  .cc-detail-block-title>.link-btn{
+    align-self:flex-start;
+  }
+  .cc-document-row{
+    grid-template-columns:32px minmax(0,1fr);
+  }
+  .cc-document-row>.cc-document-open{
+    grid-column:1/-1;
+    width:100%;
+  }
+}
+:root[data-theme="dark"] .cc-document-row{
+  background:var(--v2-panel,#17243a);
+  border-color:var(--v2-line,#2d3b52);
+}
+:root[data-theme="dark"] .cc-document-row strong{
+  color:#eef5ff;
+}
+/* ---------- End expediente ---------- */
+
+
+/* ---------- Códigos ONU / UNSPSC ---------- */
+.cc-onu-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:14px 0}
+.cc-onu-search input{min-height:42px}
+.cc-onu-official-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.cc-onu-list{display:grid;gap:8px}
+.cc-onu-row{display:grid;grid-template-columns:104px minmax(0,1fr) minmax(240px,360px);gap:14px;align-items:center;padding:12px;border:1px solid var(--cc-border);border-radius:12px;background:#fff}
+.cc-onu-code{font-size:16px;font-weight:900;color:#0b70c6;letter-spacing:.03em}
+.cc-onu-copy{min-width:0;display:grid;gap:3px}
+.cc-onu-copy strong{font-size:11px;color:#183455}
+.cc-onu-copy span,.cc-onu-copy small{font-size:9px;color:var(--cc-muted)}
+.cc-onu-hierarchy{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end}
+.cc-onu-hierarchy span{display:grid;gap:1px;padding:5px 7px;border-radius:8px;background:#f2f7fc;color:#49627d;font-size:8px}
+.cc-onu-hierarchy b{font-size:7px;text-transform:uppercase;color:#7b8b9d}
+.cc-onu-code-link{border:0;background:transparent;padding:0;color:#0b70c6;font:inherit;font-weight:800;text-decoration:underline;cursor:pointer}
+@media(max-width:700px){
+  .cc-onu-search{grid-template-columns:1fr}
+  .cc-onu-row{grid-template-columns:1fr;gap:7px}
+  .cc-onu-hierarchy{justify-content:flex-start}
+}
+:root[data-theme="dark"] .cc-onu-row{background:var(--v2-panel,#17243a);border-color:var(--v2-line,#2d3b52)}
+:root[data-theme="dark"] .cc-onu-copy strong{color:#eef5ff}
+/* ---------- End Códigos ONU ---------- */
+
+
+/* ---------- IA comercial ChileCompra ---------- */
+.cc-ai-dashboard{display:grid;gap:14px}
+.cc-ai-hero .cc-section-head{align-items:flex-start}
+.cc-ai-provider{display:flex;align-items:center;gap:7px;margin:10px 0;padding:8px 10px;border:1px solid var(--cc-border);border-radius:10px;background:#f8fbff;font-size:9px;color:var(--cc-muted)}
+.cc-ai-provider strong{color:#183455}
+.cc-ai-dot{width:8px;height:8px;border-radius:50%;background:#22a06b}
+.cc-ai-businesses{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.cc-ai-businesses>div{display:grid;gap:4px;padding:12px;border:1px solid var(--cc-border);border-radius:11px;background:#fff}
+.cc-ai-businesses b{font-size:12px;color:#183455}
+.cc-ai-businesses span{font-size:9px;color:var(--cc-muted);line-height:1.5}
+.cc-ai-list{display:grid;gap:10px}
+.cc-ai-opportunity{display:grid;gap:10px;padding:14px;border:1px solid var(--cc-border);border-left:4px solid #9fb2c6;border-radius:12px;background:#fff}
+.cc-ai-opportunity--taskflow{border-left-color:#1d71b8}
+.cc-ai-opportunity--neoff{border-left-color:#1b7533}
+.cc-ai-opportunity--both{border-left-color:#7553c7}
+.cc-ai-opportunity--none{border-left-color:#9aa6b4}
+.cc-ai-opportunity-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start}
+.cc-ai-opportunity-head>div:first-child{display:grid;gap:3px}
+.cc-ai-opportunity-head strong{font-size:12px;color:#183455}
+.cc-ai-opportunity-head small{font-size:9px;color:var(--cc-muted)}
+.cc-ai-fit{width:max-content;padding:4px 7px;border-radius:999px;background:#eef5fc;color:#1a5f99;font-size:8px;font-weight:900;text-transform:uppercase}
+.cc-ai-confidence{display:grid;text-align:right}
+.cc-ai-confidence b{font-size:18px;color:#183455}
+.cc-ai-confidence span{font-size:8px;color:var(--cc-muted)}
+.cc-ai-opportunity>p{margin:0;color:#43556d;font-size:10px;line-height:1.55}
+.cc-ai-risks,.cc-ai-next{display:grid;gap:3px;padding:9px 10px;border-radius:9px;background:#f7f9fc}
+.cc-ai-risks b,.cc-ai-next b{font-size:8px;text-transform:uppercase;color:#718096}
+.cc-ai-risks span,.cc-ai-next span{font-size:9px;color:#43556d}
+.cc-ai-actions{display:flex;gap:8px;flex-wrap:wrap}
+.cc-ai-kpis{margin-bottom:14px}
+.cc-docs-source-note{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px}
+.cc-onu-total{padding:6px 9px;border-radius:999px;background:#eef6ff;color:#176fbe;font-size:9px;font-weight:800;white-space:nowrap}
+.cc-onu-segments{display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px;scrollbar-width:none}
+.cc-onu-segments::-webkit-scrollbar{display:none}
+.cc-onu-segments button{flex:0 0 auto;display:grid;gap:2px;max-width:190px;padding:7px 9px;border:1px solid var(--cc-border);border-radius:9px;background:#fff;color:#50657d;text-align:left;cursor:pointer}
+.cc-onu-segments button.active{border-color:#6fb3ed;background:#eef7ff;color:#0b70c6}
+.cc-onu-segments b{font-size:9px}
+.cc-onu-segments span{overflow:hidden;font-size:8px;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:700px){
+  .cc-dashboard-tabs--primary button{font-size:9px;padding:0 2px}
+  .cc-ai-businesses{grid-template-columns:1fr}
+  .cc-ai-opportunity-head{grid-template-columns:1fr}
+  .cc-ai-confidence{text-align:left;display:flex;gap:4px;align-items:baseline}
+}
+:root[data-theme="dark"] .cc-ai-businesses>div,
+:root[data-theme="dark"] .cc-ai-opportunity,
+:root[data-theme="dark"] .cc-onu-segments button{background:var(--v2-panel,#17243a);border-color:var(--v2-line,#2d3b52)}
+:root[data-theme="dark"] .cc-ai-businesses b,
+:root[data-theme="dark"] .cc-ai-opportunity-head strong,
+:root[data-theme="dark"] .cc-ai-confidence b{color:#eef5ff}
+/* ---------- End IA comercial ChileCompra ---------- */
+
+
+/* Licitación · datos para decidir a primera vista */
+.cc-detail-page-shell .cc-detail-head { margin-bottom:2px; }
+.cc-detail-page-shell .cc-detail-campaign-summary {
+  display:inline-flex; justify-content:center; align-items:center; gap:8px;
+  min-height:40px; padding:6px 11px; border-radius:11px;
+  max-width:max-content;
+}
+.cc-detail-page-shell .cc-detail-campaign-summary strong { font-size:19px; }
+.cc-detail-page-shell .cc-detail-campaign-summary span { font-size:10px; }
+.cc-tender-key-chips {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px;
+  margin:10px 0 4px; max-width:100%; min-width:0;
+}
+.cc-tender-chip {
+  display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px;
+  min-height:27px; box-sizing:border-box; padding:5px 9px;
+  border-radius:7px; border:1px solid #e4ebf4;
+  background:#f2f6fa; color:#4d637d;
+  font-size:10.5px; font-weight:500; line-height:1.25;
+  overflow-wrap:anywhere; max-width:100%;
+}
+.cc-tender-chip strong { font-weight:750; color:#1a365b; }
+.cc-tender-chip--open { background:#e8f7ef; color:#167950; border-color:#d0eadc; font-weight:700; }
+.cc-tender-chip--warning { background:#fff4e3; color:#8c5a10; border-color:#fae4bb; font-weight:700; }
+.cc-tender-chip--ended { background:#fff0e9; color:#9a4a27; border-color:#f6dace; font-weight:700; }
+.cc-tender-chip--stage { background:#edf5ff; color:#38689d; border-color:#d8e8f9; }
+.cc-tender-chip--stage strong { color:#174e86; }
+.cc-tender-chip--active { background:#e9f8f0; color:#16784e; border-color:#ccecd9; font-weight:700; }
+.cc-tender-chip--urgent { background:#fff1e5; color:#a15412; border-color:#ffd8b4; font-weight:800; }
+.cc-detail-page-shell .cc-detail-buyer { margin-bottom:5px; }
+.cc-detail-page-shell .cc-detail-tabs { margin-top:13px; }
+@media(max-width:680px) {
+  .cc-tender-key-chips { gap:5px; margin:9px 0 4px; }
+  .cc-tender-chip { font-size:10px; padding:5px 7px; min-height:28px; }
+  .cc-detail-page-shell .cc-detail-campaign-summary { min-height:37px; }
+}
+:root[data-theme="dark"] .cc-tender-chip {
+  background:#1a2b42; color:#d1dff1; border-color:#324861;
+}
+:root[data-theme="dark"] .cc-tender-chip strong { color:#edf5ff; }
+:root[data-theme="dark"] .cc-tender-chip--open,
+:root[data-theme="dark"] .cc-tender-chip--active { background:#133d32; color:#a5f3ce; border-color:#235a49; }
+:root[data-theme="dark"] .cc-tender-chip--warning,
+:root[data-theme="dark"] .cc-tender-chip--urgent { background:#4a351c; color:#ffe0a9; border-color:#76532a; }
+:root[data-theme="dark"] .cc-tender-chip--ended { background:#4a2924; color:#ffcdba; border-color:#704038; }
+:root[data-theme="dark"] .cc-tender-chip--stage { background:#163759; color:#b4d7ff; border-color:#315d88; }
+
+/* Buscador principal visible en todas las secciones de ChileCompra */
+.cc-main-search{
+  display:grid;
+  gap:14px;
+  margin:0 0 16px;
+  padding:22px 24px;
+  border:1px solid #cbdff3;
+  border-radius:18px;
+  background:linear-gradient(115deg,#fff 58%,#eff7ff 100%);
+  box-shadow:0 8px 24px rgba(20,65,118,.055);
+}
+.cc-main-search-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+}
+.cc-main-search-head h2{
+  margin:3px 0 5px;
+  font-size:24px;
+  line-height:1.2;
+  color:var(--cc-text);
+}
+.cc-main-search-head p{
+  margin:0;
+  color:var(--cc-muted);
+  font-size:13px;
+}
+.cc-main-search-note{
+  flex:none;
+  padding:7px 11px;
+  border:1px solid #d5e9fd;
+  border-radius:30px;
+  color:#215c94;
+  background:#f4faff;
+  font-size:11px;
+  font-weight:600;
+}
+.cc-main-search-form .cc-search-field{
+  min-height:56px;
+  border:1px solid #a9cbe9;
+  box-shadow:0 1px 2px rgba(26,61,103,.04);
+}
+.cc-main-search-form .cc-search-field input{
+  height:54px;
+  font-size:16px;
+}
+.cc-main-search-form>.primary-btn{
+  min-width:170px;
+  font-weight:700;
+}
+.cc-main-search-suggestions button{
+  max-width:100%;
+}
+.cc-main-search-footnote{
+  margin:0;
+  color:var(--cc-muted);
+  font-size:11px;
+  line-height:1.5;
+}
+:root[data-theme="dark"] .cc-main-search{
+  background:linear-gradient(115deg,#142338 58%,#1c3757 100%);
+  border-color:#385571;
+}
+:root[data-theme="dark"] .cc-main-search-note{
+  color:#b8ddff;
+  border-color:#315678;
+  background:#203c5a;
+}
+:root[data-theme="dark"] .cc-main-search-form .cc-search-field{
+  background:#16283f;
+  border-color:#416487;
+}
+:root[data-theme="dark"] .cc-main-search-form .cc-search-field input{
+  color:#eef6ff;
+}
+@media(max-width:680px){
+  .cc-main-search{padding:16px;margin:0 0 12px;gap:12px;border-radius:15px}
+  .cc-main-search-head{display:block}
+  .cc-main-search-head h2{font-size:21px}
+  .cc-main-search-head p{font-size:12px;line-height:1.4}
+  .cc-main-search-note{display:inline-block;margin-top:9px;font-size:10px}
+  .cc-main-search-form>.primary-btn{min-height:46px}
+  .cc-main-search-footnote{font-size:10px}
+}

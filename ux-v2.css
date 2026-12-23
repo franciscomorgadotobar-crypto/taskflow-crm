@@ -7555,3 +7555,850 @@ html[data-crm-view="settings"] .team-settings-card .role-list{
   }
 }
 /* ---------- End gráfico pipeline sin Mayor carga ---------- */
+
+
+/* ---------- Acceso de usuarios · resultado compacto ---------- */
+.team-access-fallback{
+  display:grid;
+  gap:12px;
+}
+.team-access-link-ready{
+  display:grid;
+  grid-template-columns:38px minmax(0,1fr);
+  gap:10px;
+  align-items:center;
+  padding:12px;
+  border:1px solid var(--v2-line);
+  border-radius:12px;
+  background:var(--v2-panel-soft);
+}
+.team-access-link-ready>span{
+  width:38px;
+  height:38px;
+  display:grid;
+  place-items:center;
+  border-radius:10px;
+  background:#eaf4ff;
+  color:#176fbe;
+  font-size:18px;
+  font-weight:800;
+}
+.team-access-link-ready>div{
+  display:grid;
+  gap:2px;
+}
+.team-access-link-ready strong{
+  color:var(--v2-text);
+  font-size:12px;
+}
+.team-access-link-ready small{
+  color:var(--v2-muted);
+  font-size:9px;
+  line-height:1.4;
+}
+.team-access-fallback>.primary-btn{
+  width:max-content;
+}
+@media(max-width:720px){
+  .team-access-fallback>.primary-btn{
+    width:100%;
+  }
+}
+/* ---------- End acceso compacto ---------- */
+
+
+/* ---------- Escritorio · nunca mostrar Más móvil ---------- */
+@media(min-width:901px){
+  .sidebar .v2-more-nav,
+  .sidebar [data-mobile-more]{
+    display:none !important;
+  }
+}
+/* ---------- End Más móvil ---------- */
+
+
+/* ---------- Cotizaciones: UX móvil legible y documento adaptable ----------
+   El documento para impresión se genera en .quote-pdf-holder (780px) y NO
+   utiliza estas reglas. Las mismas cotizaciones se muestran reordenadas en
+   pantalla sin cambiar su PDF ni sus montos. */
+html[data-crm-view="quotes"] #viewRoot .quote-list-card .quote-card-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+html[data-crm-view="quotes"] #viewRoot .quote-card-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+html[data-crm-view="quotes"] #viewRoot .quote-card-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.38;
+}
+html[data-crm-view="quotes"] #viewRoot .quote-card-heading > .badge {
+  flex: 0 0 auto;
+}
+html[data-crm-view="quotes"] #viewRoot .quote-card-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  margin-top: 4px;
+}
+html[data-crm-view="quotes"] #viewRoot .quote-card-meta {
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+html[data-crm-view="quotes"] #viewRoot .quote-card-side {
+  min-width: 0;
+}
+html[data-crm-view="quotes"] #viewRoot .quote-card-financial {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+html[data-crm-view="quotes"] #viewRoot .quote-card-financial .quote-amount {
+  white-space: nowrap;
+}
+html[data-crm-view="quotes"] #viewRoot .quote-card-contract {
+  overflow-wrap: anywhere;
+}
+
+/* Disposición específica de celular: la información no compite con acciones. */
+@media (max-width: 760px) {
+  html[data-crm-view="quotes"] #viewRoot > .toolbar:first-child {
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  html[data-crm-view="quotes"] #viewRoot > .toolbar:first-child .button-row {
+    display: flex;
+    flex-wrap: nowrap;
+    width: max-content;
+    min-width: max-content;
+  }
+  html[data-crm-view="quotes"] #viewRoot > .toolbar:first-child .small-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  html[data-crm-view="quotes"] #viewRoot > .card > .card-head {
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  html[data-crm-view="quotes"] #viewRoot > .card > .card-head > h3 {
+    flex: 1 1 170px;
+  }
+  html[data-crm-view="quotes"] #viewRoot > .card > .card-head [data-action="new-quote"] {
+    min-height: 42px;
+    padding: 9px 12px;
+    font-size: 12px;
+  }
+  html[data-crm-view="quotes"] #viewRoot .toolbar-summary {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+  }
+  html[data-crm-view="quotes"] #viewRoot .list > .quote-list-card {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: 12px;
+    min-width: 0;
+    padding: 15px 14px 14px 18px;
+    overflow: visible;
+  }
+  html[data-crm-view="quotes"] #viewRoot .quote-card-heading {
+    gap: 6px 8px;
+  }
+  html[data-crm-view="quotes"] #viewRoot .quote-card-title {
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  html[data-crm-view="quotes"] #viewRoot .quote-card-heading .badge {
+    margin: 0;
+  }
+  html[data-crm-view="quotes"] #viewRoot .quote-card-meta,
+  html[data-crm-view="quotes"] #viewRoot .quote-card-context {
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  html[data-crm-view="quotes"] #viewRoot .quote-card-side {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    text-align: left;
+    gap: 11px;
+  }
+  html[data-crm-view="quotes"] #viewRoot .quote-card-financial {
+    width: 100%;
+    border-radius: 11px;
+    padding: 12px 13px;
+    background: #f2f7fd;
+    border: 1px solid #e1eaf6;
+  }
+  html[data-crm-view="quotes"] #viewRoot .quote-card-monthly {
+    font-size: 18px;
+    font-weight: 750;
+    line-height: 1.3;
+    color: #143b68;
+    overflow-wrap: anywhere;
+  }
+  html[data-crm-view="quotes"] #viewRoot .quote-card-tax {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  html[data-crm-view="quotes"] #viewRoot .quote-card-contract {
+    font-size: 11px;
+    line-height: 1.4;
+    color: #596a80;
+  }
+  html[data-crm-view="quotes"] #viewRoot .quote-card-actions.actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 8px;
+    width: 100%;
+    overflow: visible;
+  }
+  html[data-crm-view="quotes"] #viewRoot .quote-card-actions.actions > button {
+    width: 100%;
+    min-width: 0;
+    min-height: 42px !important;
+    padding: 9px 7px !important;
+    font-size: 12px !important;
+    white-space: normal;
+    line-height: 1.25;
+  }
+
+  /* Vista de cotización: hoja responsive, sin desplazamiento horizontal. */
+  #quoteViewDialog,
+  #quotePreviewDialog {
+    position: fixed;
+    inset: 0;
+    margin: 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    padding: 0;
+    border-radius: 0;
+  }
+  #quoteViewDialog .modal-card,
+  #quotePreviewDialog .modal-card {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  #quoteViewDialog .modal-head,
+  #quotePreviewDialog .modal-head {
+    padding: 14px 15px 12px;
+    gap: 9px;
+    flex: 0 0 auto;
+  }
+  #quoteViewDialog .modal-head > div,
+  #quotePreviewDialog .modal-head > div {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  #quoteViewDialog .modal-head h2,
+  #quotePreviewDialog .modal-head h2 {
+    font-size: 17px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+  #quoteViewDialog .modal-head p,
+  #quotePreviewDialog .modal-head p {
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  #quoteViewDialog .modal-head .icon-btn,
+  #quotePreviewDialog .modal-head .icon-btn {
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+  }
+  #quoteViewBody,
+  #quoteBuilderPreviewBody {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 12px 12px 16px;
+    background: #f4f7fb;
+    -webkit-overflow-scrolling: touch;
+  }
+  #quoteViewDialog .modal-actions,
+  #quotePreviewDialog .modal-actions {
+    flex: 0 0 auto;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    gap: 8px;
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    overflow-y: auto;
+    max-height: 35dvh;
+  }
+  #quoteViewDialog .modal-actions > button,
+  #quotePreviewDialog .modal-actions > button {
+    width: 100%;
+    min-width: 0;
+    min-height: 43px;
+    padding: 9px 7px;
+    line-height: 1.25;
+    white-space: normal;
+    font-size: 12px;
+  }
+  #quoteViewPdfBtn { order: 1; background: #1d71b8; color: #fff; }
+  #quoteViewSendBtn { order: 2; }
+  #quoteViewEditBtn { order: 3; }
+  #quoteViewPriceListBtn { order: 4; }
+  /* El botón X del encabezado ya permite cerrar; evitemos una tercera
+     fila redundante que quita espacio al documento en pantallas pequeñas. */
+  #quoteViewDialog .modal-actions > [data-close-dialog="quoteViewDialog"] {
+    display: none;
+  }
+
+  #quoteViewBody .quote-doc,
+  #quoteBuilderPreviewBody .quote-doc {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+    padding: 14px 12px;
+    border-radius: 10px;
+    box-shadow: none;
+    font-size: 11px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  #quoteViewBody .qd-head,
+  #quoteBuilderPreviewBody .qd-head {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: 12px;
+  }
+  #quoteViewBody .qd-issuer,
+  #quoteBuilderPreviewBody .qd-issuer {
+    align-items: flex-start;
+    text-align: left;
+  }
+  #quoteViewBody .qd-logo,
+  #quoteBuilderPreviewBody .qd-logo {
+    max-width: 135px;
+    max-height: 55px;
+    margin: 0 0 6px;
+  }
+  #quoteViewBody .qd-client,
+  #quoteViewBody .qd-meta,
+  #quoteBuilderPreviewBody .qd-client,
+  #quoteBuilderPreviewBody .qd-meta {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  #quoteViewBody .qd-plan-grid,
+  #quoteBuilderPreviewBody .qd-plan-grid {
+    grid-template-columns: minmax(0,1fr);
+  }
+  #quoteViewBody .qd-proposal-intro,
+  #quoteBuilderPreviewBody .qd-proposal-intro {
+    margin-top: 12px;
+    padding: 10px 12px;
+  }
+  #quoteViewBody .qd-totals,
+  #quoteBuilderPreviewBody .qd-totals {
+    max-width: 100%;
+    width: 100%;
+    margin-left: 0;
+  }
+  #quoteViewBody .qd-totals > div,
+  #quoteBuilderPreviewBody .qd-totals > div {
+    gap: 12px;
+  }
+  #quoteViewBody .qd-totals > div > span:last-child,
+  #quoteBuilderPreviewBody .qd-totals > div > span:last-child {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  #quoteViewBody .qd-months,
+  #quoteBuilderPreviewBody .qd-months {
+    grid-template-columns: repeat(3,minmax(0,1fr));
+  }
+  #quoteViewBody .qd-months > div,
+  #quoteBuilderPreviewBody .qd-months > div {
+    min-width: 0;
+    padding: 7px 2px;
+  }
+
+  /* En pantalla los renglones financieros se vuelven tarjetas etiquetadas.
+     En el PDF permanecen como tabla tradicional de seis o siete columnas. */
+  #quoteViewBody .qd-table,
+  #quoteBuilderPreviewBody .qd-table {
+    display: block;
+    max-width: 100%;
+    width: 100%;
+    border-collapse: separate;
+  }
+  #quoteViewBody .qd-table thead,
+  #quoteBuilderPreviewBody .qd-table thead {
+    display: none;
+  }
+  #quoteViewBody .qd-table tbody,
+  #quoteBuilderPreviewBody .qd-table tbody {
+    display: grid;
+    gap: 9px;
+    width: 100%;
+  }
+  #quoteViewBody .qd-table tr,
+  #quoteBuilderPreviewBody .qd-table tr {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid #dde6f2;
+    border-radius: 10px;
+  }
+  #quoteViewBody .qd-table td,
+  #quoteBuilderPreviewBody .qd-table td {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 9px;
+    border: 0;
+    border-bottom: 1px solid #edf1f6;
+    text-align: left;
+    white-space: normal;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  #quoteViewBody .qd-table td::before,
+  #quoteBuilderPreviewBody .qd-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 9px;
+    color: #65758c;
+    font-weight: 600;
+    margin-bottom: 3px;
+  }
+  #quoteViewBody .qd-table td:first-child,
+  #quoteBuilderPreviewBody .qd-table td:first-child {
+    grid-column: 1 / -1;
+    min-width: 0;
+    background: #f2f6fc;
+    padding: 11px 10px;
+  }
+  #quoteViewBody .qd-table td:first-child::before,
+  #quoteBuilderPreviewBody .qd-table td:first-child::before {
+    display: none;
+  }
+  #quoteViewBody .qd-table td:first-child strong,
+  #quoteBuilderPreviewBody .qd-table td:first-child strong {
+    font-size: 12px;
+  }
+  #quoteViewBody .qd-table td:last-child,
+  #quoteBuilderPreviewBody .qd-table td:last-child {
+    grid-column: 1 / -1;
+    background: #eaf3ff;
+    border-bottom: 0;
+    color: #1b3257;
+  }
+}
+
+
+/* Cotizaciones: una ficha por grupo, opciones y versiones por nivel.
+   El documento PDF/Word no utiliza estas reglas. */
+#viewRoot .quote-group-list { gap: 10px; }
+#viewRoot .quote-group-card {
+  overflow: hidden;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--blue);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 2px 10px rgba(24,57,94,.055);
+}
+#viewRoot .quote-group-summary {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 68px;
+  padding: 13px 16px;
+  cursor: pointer;
+}
+#viewRoot .quote-group-summary::-webkit-details-marker { display: none; }
+#viewRoot .quote-group-summary:focus-visible,
+#viewRoot .quote-option-history > summary:focus-visible,
+#quoteViewBody .quote-view-history > summary:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -3px;
+  border-radius: 7px;
+}
+#viewRoot .quote-group-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+#viewRoot .quote-group-company {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+#viewRoot .quote-group-count {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+}
+#viewRoot .quote-group-unlinked { font-size: 10px; color: var(--muted); }
+#viewRoot .quote-group-disclose {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--border));
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: color-mix(in srgb, var(--blue) 6%, var(--panel));
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 750;
+}
+#viewRoot .quote-group-chevron { display: inline-block; font-size: 16px; transition: transform .15s ease; }
+#viewRoot .quote-group-card[open] .quote-group-chevron { transform: rotate(180deg); }
+#viewRoot .quote-group-options {
+  display: grid;
+  gap: 9px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--blue) 3%, var(--panel));
+}
+#viewRoot .quote-group-option {
+  min-width: 0;
+  display: grid;
+  gap: 9px;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+#viewRoot .quote-option-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px 22px;
+  min-width: 0;
+}
+#viewRoot .quote-option-title-group { display: grid; gap: 5px; min-width: 0; }
+#viewRoot .quote-option-title-group > strong { font-size: 13px; line-height: 1.3; color: var(--text); }
+#viewRoot .quote-option-title-group > span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+#viewRoot .quote-option-price {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 4px;
+  text-align: right;
+  min-width: 0;
+}
+#viewRoot .quote-option-price > strong { font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+#viewRoot .quote-option-price > span { font-size: 10px; color: var(--muted); overflow-wrap: anywhere; }
+#viewRoot .quote-option-meta,
+#viewRoot .quote-option-no-history { color: var(--muted); font-size: 10px; line-height: 1.4; }
+#viewRoot .quote-option-actions.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  width: 100%;
+}
+#viewRoot .quote-option-actions > button { font-size: 11px; min-height: 32px; }
+#viewRoot .quote-option-history {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+#viewRoot .quote-option-history > summary,
+#quoteViewBody .quote-view-history > summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: 11px;
+  font-weight: 750;
+  color: var(--blue);
+  padding: 4px 0;
+}
+#viewRoot .quote-option-history-list { display: grid; gap: 6px; margin-top: 8px; }
+#viewRoot .quote-option-version {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.5fr) auto;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 11px;
+}
+#viewRoot .quote-option-version > span:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+#quoteViewBody .quote-view-history {
+  margin: 16px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+@media (max-width: 760px) {
+  #viewRoot .quote-group-summary { min-height: 61px; padding: 11px 12px; }
+  #viewRoot .quote-group-count { font-size: 11px; }
+  #viewRoot .quote-group-disclose { font-size: 10px; padding: 7px; }
+  #viewRoot .quote-group-options { padding: 9px; }
+  #viewRoot .quote-group-option { padding: 11px; }
+  #viewRoot .quote-option-top { flex-direction: column; gap: 8px; }
+  #viewRoot .quote-option-price { text-align: left; width: 100%; }
+  html[data-crm-view="quotes"] #viewRoot .quote-option-actions.actions {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    min-width: 0;
+  }
+  html[data-crm-view="quotes"] #viewRoot .quote-option-actions.actions > button {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-height: 40px;
+  }
+  #viewRoot .quote-option-version { grid-template-columns: minmax(0,1fr) auto; }
+  #viewRoot .quote-option-version > span:nth-child(2) { grid-column: 1; }
+  #viewRoot .quote-option-version > button { grid-column: 2; grid-row: 1 / 3; }
+}
+
+/* Enlaces para opciones comerciales existentes; las etiquetas pasan a ser navegables. */
+.quote-alt-link,
+.quote-family-link {
+  font: inherit;
+  cursor: pointer;
+  white-space: normal;
+  text-align: left;
+}
+.quote-alt-link:hover,
+.quote-alt-link:focus-visible {
+  border-color: #86b8ea;
+  color: #155f9f;
+  background: #edf5ff;
+}
+.quote-family-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 27px;
+  padding: 3px 8px;
+  border: 1px solid #b8d8f4;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--blue) 9%, var(--panel));
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.quote-family-link:hover,
+.quote-family-link:focus-visible {
+  border-color: var(--blue);
+  text-decoration: underline;
+}
+.quote-family-panel {
+  margin-bottom: 16px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--blue) 4%, var(--panel));
+}
+.quote-family-heading {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.quote-family-heading > strong { font-size: 14px; color: var(--text); }
+.quote-family-heading > span { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.quote-family-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,215px),1fr));
+  gap: 10px;
+}
+.quote-family-choice {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 11px 13px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+}
+.quote-family-choice:hover,
+.quote-family-choice:focus-visible {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 8%, var(--panel));
+}
+.quote-family-choice.is-selected {
+  border: 2px solid var(--blue);
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--blue) 10%, var(--panel));
+}
+.quote-family-choice-title { color: var(--text); font-size: 13px; font-weight: 800; }
+.quote-family-choice-number { color: var(--muted); font-size: 11px; }
+.quote-family-choice > strong { color: var(--text); font-size: 12px; overflow-wrap: anywhere; }
+.quote-family-choice-foot { color: var(--blue); font-size: 10px; font-weight: 700; }
+@media(max-width:760px) {
+  .quote-family-panel { padding: 11px; }
+  .quote-family-choice { min-height: 88px; }
+}
+
+/* Variantes comerciales simultáneas (cada una conserva su número e historial). */
+.quote-plan-tag,
+.quote-alt-tag {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 8px;
+  background: #eef6ff;
+  color: #1b5a9b;
+  border: 1px solid #d3e5f9;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.quote-alt-tag {
+  background: #f6f8fc;
+  border-color: #e0e6f0;
+  color: #52647c;
+}
+#quoteViewAlternativeBtn {
+  border-color: #c2d9ef;
+  color: #165f9f;
+  font-weight: 700;
+}
+#quoteViewAlternativeBtn:hover {
+  border-color: #1d71b8;
+  background: #edf5ff;
+}
+@media (max-width: 760px) {
+  #quoteViewDialog .modal-actions > #quoteViewAlternativeBtn {
+    order: 0;
+    grid-column: 1 / -1;
+    min-height: 44px;
+    background: #edf5ff;
+    color: #155f9f;
+  }
+  html[data-crm-view="quotes"] #viewRoot .quote-card-context .quote-plan-tag,
+  html[data-crm-view="quotes"] #viewRoot .quote-card-context .quote-alt-tag {
+    font-size: 10px;
+  }
+}
+
+
+/* Ficha comercial: una decisión explícita, sin obligar a programar seguimiento. */
+.task-flow--ficha .ficha-task-decisions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+.task-flow--ficha .ficha-task-decisions > button {
+  width: 100%;
+  min-height: 42px;
+  white-space: normal;
+  line-height: 1.35;
+}
+.task-flow--ficha .ficha-task-reschedule {
+  grid-column: 1 / -1;
+  justify-self: start;
+  width: auto !important;
+}
+.task-flow--ficha[aria-busy="true"] {
+  cursor: progress;
+}
+@media (max-width: 560px) {
+  .task-flow--ficha .ficha-task-decisions {
+    grid-template-columns: 1fr;
+  }
+  .task-flow--ficha .ficha-task-reschedule {
+    width: 100% !important;
+  }
+}
+
+
+/* Catálogo de cotización integrado, sin ventanas superpuestas. */
+.quote-catalog-toolbar { display:grid; grid-template-columns:minmax(0,1fr) minmax(180px,260px); gap:10px; margin:12px 0 6px; }
+.quote-catalog-toolbar input,.quote-catalog-toolbar select { width:100%; min-width:0; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--panel); color:inherit; font:inherit; font-size:12px; }
+.quote-catalog-count { margin:6px 0 14px; font-size:11px; }
+.quote-catalog-group { margin-top:18px; }
+.quote-catalog-group h5 { font-size:14px; margin:0 0 10px; padding-bottom:7px; border-bottom:1px solid var(--border); }
+.quote-catalog-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.quote-catalog-card { display:flex; flex-direction:column; min-width:0; border:1px solid var(--border); border-radius:11px; padding:14px; background:var(--panel); gap:10px; }
+.quote-catalog-card.is-included { border-color:var(--blue); }
+.quote-catalog-card-top { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+.quote-catalog-card-top > strong { font-size:13px; min-width:0; overflow-wrap:anywhere; }
+.quote-catalog-price { flex-shrink:0; text-align:right; display:grid; gap:3px; }
+.quote-catalog-price strong { color:var(--blue); font-size:15px; white-space:nowrap; }
+.quote-catalog-price small { font-size:10px; color:var(--muted); }
+.quote-catalog-description { padding-left:17px; margin:0; display:grid; gap:4px; color:var(--muted); font-size:11.5px; line-height:1.5; overflow-wrap:anywhere; }
+.quote-catalog-card-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:auto; padding-top:10px; border-top:1px solid var(--border); }
+.quote-catalog-quantity { font-size:11px; font-weight:600; color:var(--muted); }
+.quote-catalog-actions { display:flex; align-items:center; gap:6px; margin-left:auto; }
+.quote-catalog-plus { min-width:40px; min-height:36px; font-size:22px !important; line-height:1; padding:6px 12px !important; }
+.quote-catalog-selection { margin:12px 0 0; font-size:12px; font-weight:600; }
+@media(max-width:620px) { .quote-catalog-toolbar,.quote-catalog-grid { grid-template-columns:minmax(0,1fr); } .quote-catalog-card { padding:11px; } .quote-catalog-card-top > strong { font-size:12px; } }
+
+
+/* Selección de módulos con la identidad visual del sistema TaskFlow. */
+.quote-catalog-modules { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:14px 0 10px; }
+.quote-catalog-module { --module-color:#64748b; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px; min-width:0; min-height:110px; padding:13px 8px; border:1px solid var(--module-color); border-radius:8px; background:color-mix(in srgb,var(--panel) 94%,var(--module-color)); color:var(--module-color); font:inherit; cursor:pointer; transition:background .15s,box-shadow .15s; }
+.quote-module-inventory { --module-color:#1268ee; }
+.quote-module-internal { --module-color:#dc293e; }
+.quote-module-external { --module-color:#138354; }
+.quote-module-lab { --module-color:#8055b7; }
+.quote-module-other { --module-color:#64748b; }
+.quote-catalog-module:hover,.quote-catalog-module.is-active { background:color-mix(in srgb,var(--panel) 86%,var(--module-color)); box-shadow:inset 0 0 0 1px var(--module-color); }
+.quote-catalog-module:focus-visible { outline:2px solid var(--module-color); outline-offset:3px; }
+.quote-catalog-module strong { font-size:12px; text-align:center; text-transform:uppercase; overflow-wrap:anywhere; }
+.quote-module-icon { width:30px; height:30px; display:block; flex-shrink:0; }
+.quote-module-icon svg { width:100%; height:100%; display:block; }
+.quote-module-count { font-size:10px; color:var(--muted); text-align:center; }
+.quote-catalog-modules.has-active { display:flex; flex-wrap:wrap; gap:7px; }
+.quote-catalog-modules.has-active .quote-catalog-module { flex:1 1 125px; flex-direction:row; flex-wrap:wrap; min-height:48px; gap:5px; padding:8px; }
+.quote-catalog-modules.has-active .quote-module-icon { width:19px; height:19px; }
+.quote-catalog-modules.has-active .quote-module-count { flex-basis:100%; }
+.quote-catalog-module-toolbar { grid-template-columns:auto minmax(0,1fr) minmax(160px,1fr); align-items:center; }
+.quote-catalog-module-toolbar[hidden],.quote-catalog-count[hidden] { display:none !important; }
+.quote-catalog-current { font-size:13px; }
+.quote-catalog-choose { text-align:center; padding:10px 0; }
+.quote-catalog-body .quote-catalog-group { margin-top:8px; }
+@media(max-width:620px) {
+  .quote-catalog-modules { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .quote-catalog-module { min-height:92px; }
+  .quote-catalog-module-toolbar { grid-template-columns:auto minmax(0,1fr); }
+  .quote-catalog-module-toolbar .quote-catalog-search { grid-column:1 / -1; }
+}

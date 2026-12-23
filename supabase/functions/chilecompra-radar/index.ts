@@ -111,7 +111,7 @@ function listingFields(item) {
     buyerName:String(get(buyer,"NombreOrganismo","NombreUnidad","RazonSocial","Nombre")||get(item,"NombreOrganismo","Organismo")||"").trim(),
     buyerCode:String(get(buyer,"CodigoOrganismo","CodigoUnidad","Codigo")||"").trim(),
     status:statusFrom(item),
-    closeAt:isoDate(get(item,"FechaCierre","fechaCierre","FechaCierreRecepcionOferta")),
+    closeAt:isoDate(get(fechas,"FechaCierre","fechaCierre")||get(item,"FechaCierre","fechaCierre","FechaCierreRecepcionOferta")),
     publishedAt:isoDate(get(fechas,"FechaPublicacion")||get(item,"FechaPublicacion","fechaPublicacion")),
     amount:money(get(item,"MontoEstimado","Monto","Presupuesto")),
     currency:String(get(item,"Moneda","moneda")||"CLP").trim()||"CLP",
@@ -156,13 +156,16 @@ function traditionalMatches(listings,query) {
 
     const code=normalize(f.code);
     const name=normalize(f.name);
-    const hay=normalize([f.code,f.name,f.description,f.buyerName,f.procurementType].filter(Boolean).join(" "));
+    const buyer=get(item,"Comprador","comprador")||{};
+    const buyerText=normalize([f.buyerName,f.buyerCode,get(buyer,"NombreUnidad","RazonSocial","RutUnidad")].filter(Boolean).join(" "));
+    const hay=normalize([f.code,f.name,f.description,buyerText,f.procurementType].filter(Boolean).join(" "));
     if(!hay) continue;
 
     let score=0;
     if(code===q) score+=400;
     if(name===q) score+=260;
     if(hay.includes(q)) score+=180;
+    if(buyerText.includes(q)) score+=110;
 
     let hits=0;
     for (const token of tokens) {
@@ -171,6 +174,7 @@ function traditionalMatches(listings,query) {
       score+=35;
       if(name.includes(token)) score+=24;
       if(code.includes(token)) score+=30;
+      if(buyerText.includes(token)) score+=20;
     }
 
     const minimumHits=tokens.length<=1 ? 1 : Math.max(1,Math.ceil(tokens.length*0.6));
@@ -213,21 +217,78 @@ async function enrichRows(rows,ticket,limit=8) {
 }
 async function upsertRows(admin,rows) {
   if(!rows.length) return [];
-  const clean=rows.map(row=>({...row,detail_loaded:Boolean(row.detail_loaded)}));
+  const codes=rows.map(row=>row.external_code).filter(Boolean);
+  const {data:previous,error:lookupError}=await admin.from("chilecompra_opportunities")
+    .select("external_code,published_at,close_at").eq("organization_id",rows[0].organization_id).in("external_code",codes);
+  if(lookupError) throw lookupError;
+  const byCode=new Map((previous||[]).map(row=>[row.external_code,row]));
+  const clean=rows.map(row=>{
+    const old=byCode.get(row.external_code);
+    return {
+      ...row,
+      published_at:row.published_at||old?.published_at||null,
+      close_at:row.close_at||old?.close_at||null,
+      detail_loaded:Boolean(row.detail_loaded)
+    };
+  });
   const {data,error}=await admin.from("chilecompra_opportunities")
     .upsert(clean,{onConflict:"organization_id,external_code"}).select("*");
   if(error) throw error;
   return data||[];
 }
 async function searchTraditional(admin,ticket,org,query) {
+  // La consulta por código es directa y permite licitaciones cerradas o adjudicadas.
+  if(/^\d{1,12}-\d{1,10}-[a-z0-9]+$/i.test(query)) {
+    const payload=await mercado("licitaciones.json",ticket,{codigo:query.toUpperCase()});
+    const items=listFrom(payload).filter(item=>normalize(listingFields(item).code)===normalize(query));
+    const rows=items.map(item=>({...rowFromItem(item,org),detail_loaded:hasDetailedFields(item)}));
+    const saved=await upsertRows(admin,rows);
+    return {sourceCount:items.length,results:saved,scope:"code"};
+  }
   const listings=await activeListings(ticket);
   let rows=traditionalMatches(listings,query).map(item=>rowFromItem(item,org));
   rows=await enrichRows(rows,ticket,8);
   const saved=await upsertRows(admin,rows);
   const order=new Map(rows.map((r,i)=>[r.external_code,i]));
   saved.sort((a,b)=>(order.get(a.external_code)??999)-(order.get(b.external_code)??999));
-  return {sourceCount:listings.length,results:saved.slice(0,120)};
+  return {sourceCount:listings.length,results:saved.slice(0,120),scope:"active"};
 }
+
+async function fetchPublicationDates(admin,ticket,org,codes) {
+  const requested=[...new Set((Array.isArray(codes)?codes:[])
+    .map(code=>String(code||"").trim().toUpperCase())
+    .filter(code=>/^\\d{1,12}-\\d{1,10}-[A-Z0-9]+$/.test(code)))].slice(0,5);
+  if (!requested.length) return {results:[],rateLimited:false};
+  const {data:cached,error}=await admin.from("chilecompra_opportunities")
+    .select("external_code,published_at,close_at").eq("organization_id",org).in("external_code",requested);
+  if (error) throw error;
+  const byCode=new Map((cached||[]).map(x=>[x.external_code,x]));
+  const results=[];
+  let rateLimited=false;
+  for(const code of requested) {
+    const existing=byCode.get(code);
+    if (!existing) continue; // No permitir consultas que no pertenezcan a la organización.
+    if(existing.published_at) {results.push(existing);continue;}
+    try {
+      const payload=await mercado("licitaciones.json",ticket,{codigo:code});
+      const item=listFrom(payload).find(x=>listingFields(x).code.toUpperCase()===code);
+      if(!item) continue;
+      const fields=listingFields(item);
+      if(!fields.publishedAt) continue;
+      const patch={published_at:fields.publishedAt};
+      if(fields.closeAt) patch.close_at=fields.closeAt;
+      const {error:updateError}=await admin.from("chilecompra_opportunities")
+        .update(patch).eq("organization_id",org).eq("external_code",code);
+      if(updateError) throw updateError;
+      results.push({external_code:code,published_at:fields.publishedAt,close_at:fields.closeAt||existing.close_at});
+    } catch (error) {
+      if(String(error?.message||error).includes("429")) {rateLimited=true;break;}
+      console.warn("No se recuperó fecha oficial",code,error?.message||error);
+    }
+  }
+  return {results,rateLimited};
+}
+
 async function upsertCampaignMatches(admin,campaignId,items,opportunityByCode) {
   const now=new Date().toISOString();
   const rows=[];
@@ -253,9 +314,11 @@ async function upsertCampaignMatches(admin,campaignId,items,opportunityByCode) {
   if(error) throw error;
   return data||[];
 }
-async function searchCampaign(admin,ticket,org,campaignId) {
-  const {data:campaign,error:campaignError}=await admin.from("chilecompra_campaigns")
-    .select("*").eq("id",campaignId).eq("organization_id",org).maybeSingle();
+async function searchCampaign(admin,ticket,org,campaignId,userId,role) {
+  let campaignQuery=admin.from("chilecompra_campaigns")
+    .select("*").eq("id",campaignId).eq("organization_id",org);
+  if(!["super","admin"].includes(role)) campaignQuery=campaignQuery.eq("created_by",userId);
+  const {data:campaign,error:campaignError}=await campaignQuery.maybeSingle();
   if(campaignError) throw campaignError;
   if(!campaign) throw new Error("Campaña no encontrada");
   const listings=await activeListings(ticket);
@@ -286,9 +349,11 @@ async function searchCampaign(admin,ticket,org,campaignId) {
   saved.sort((a,b)=>(order.get(a.external_code)??999)-(order.get(b.external_code)??999));
   return {sourceCount:listings.length,results:saved.slice(0,250),campaign};
 }
-async function syncOrganization(admin,ticket,org) {
-  const {data:campaigns,error:campaignError}=await admin.from("chilecompra_campaigns")
-    .select("*").eq("organization_id",org).eq("active",true).order("created_at");
+async function syncOrganization(admin,ticket,org,userId="",role="super") {
+  let campaignQuery=admin.from("chilecompra_campaigns")
+    .select("*").eq("organization_id",org).eq("active",true);
+  if(userId && !["super","admin"].includes(role)) campaignQuery=campaignQuery.eq("created_by",userId);
+  const {data:campaigns,error:campaignError}=await campaignQuery.order("created_at");
   if(campaignError) throw campaignError;
   if(!(campaigns||[]).length) {
     return {organizationId:org,sourceCount:0,campaigns:0,matched:0,newMatches:0};
@@ -457,7 +522,7 @@ function aggregateAnalytics(listings,{metric="publications",groupBy="industry"}=
     categoryExamples:Object.fromEntries([...examples.entries()])
   };
 }
-async function marketAnalytics(admin,ticket,org,body) {
+async function marketAnalytics(admin,ticket,org,body,userId,role) {
   const universe=String(body?.universe||"campaigns");
   const metric=String(body?.metric||"publications");
   const groupBy=String(body?.groupBy||"industry");
@@ -465,15 +530,17 @@ async function marketAnalytics(admin,ticket,org,body) {
   let selected=listings, configured=true;
 
   if(universe==="campaigns") {
-    const {data:campaigns,error}=await admin.from("chilecompra_campaigns")
+    let campaignQuery=admin.from("chilecompra_campaigns")
       .select("query_terms").eq("organization_id",org).eq("active",true);
+    if(!["super","admin"].includes(role)) campaignQuery=campaignQuery.eq("created_by",userId);
+    const {data:campaigns,error}=await campaignQuery;
     if(error) throw error;
     const terms=[...new Set((campaigns||[]).flatMap(c=>c.query_terms||[]))];
     configured=terms.length>0;
     selected=filterByTerms(listings,terms);
   } else if(universe==="business") {
     const {data:profile,error}=await admin.from("chilecompra_market_profiles")
-      .select("query_terms").eq("organization_id",org).maybeSingle();
+      .select("query_terms").eq("organization_id",org).eq("profile_id",userId).maybeSingle();
     if(error) throw error;
     const terms=profile?.query_terms||[];
     configured=terms.length>0;
@@ -1062,7 +1129,7 @@ function cmCampaignMatches(order,items,campaigns=[]) {
   }).filter(Boolean);
 }
 
-async function cmDashboard(admin,ticket,org,body) {
+async function cmDashboard(admin,ticket,org,body,userId,role) {
   const days=Math.max(1,Math.min(180,Number(body?.days)||30));
   const query=String(body?.query||"").trim();
   const campaignId=String(body?.campaignId||"").trim();
@@ -1084,11 +1151,14 @@ async function cmDashboard(admin,ticket,org,body) {
       .order("observed_date",{ascending:false})
       .order("created_at_mp",{ascending:false})
       .limit(5000),
-    admin.from("chilecompra_campaigns")
-      .select("id,name,query_terms,active")
-      .eq("organization_id",org)
-      .eq("active",true)
-      .order("created_at",{ascending:true})
+    (() => {
+      let q=admin.from("chilecompra_campaigns")
+        .select("id,name,query_terms,active")
+        .eq("organization_id",org)
+        .eq("active",true);
+      if(!["super","admin"].includes(role)) q=q.eq("created_by",userId);
+      return q.order("created_at",{ascending:true});
+    })()
   ]);
   if(ordersError) throw ordersError;
   if(campaignError) throw campaignError;
@@ -1129,7 +1199,7 @@ async function cmDashboard(admin,ticket,org,body) {
   let states=[];
   if(stateCodes.length) {
     const {data,error}=await admin.from("chilecompra_cm_states")
-      .select("*").eq("organization_id",org).in("order_code",stateCodes);
+      .select("*").eq("organization_id",org).eq("profile_id",userId).in("order_code",stateCodes);
     if(error && error.code!=="PGRST116") throw error;
     states=data||[];
   }
@@ -1188,7 +1258,7 @@ Deno.serve(async req=>{
 
   try {
     const cronHeader=req.headers.get("x-radar-cron")||"";
-    let org="", cron=false;
+    let org="", userId="", role="", cron=false;
     if(cronHeader) cron=cronHeader===await loadSecret(admin,"internal_chilecompra_cron_key");
 
     if(!cron) {
@@ -1197,9 +1267,11 @@ Deno.serve(async req=>{
       const {data:auth,error:authError}=await admin.auth.getUser(jwt);
       if(authError||!auth?.user) return json({error:"unauthorized"},401);
       const {data:profile,error:profileError}=await admin.from("profiles")
-        .select("organization_id,active").eq("id",auth.user.id).maybeSingle();
+        .select("organization_id,active,role").eq("id",auth.user.id).maybeSingle();
       if(profileError||!profile?.active||!profile.organization_id) return json({error:"profile_unavailable"},403);
       org=profile.organization_id;
+      userId=auth.user.id;
+      role=String(profile.role||"");
     }
 
     const body=await req.json().catch(()=>({}));
@@ -1212,17 +1284,21 @@ Deno.serve(async req=>{
       if(query.length<2) return json({error:"query_too_short",message:"Escribe al menos 2 caracteres."},400);
       return json({ok:true,query,...await searchTraditional(admin,ticket,org,query)});
     }
+    if(action==="publication_dates") {
+      if(cron) return json({error:"search_requires_user"},403);
+      return json({ok:true,...await fetchPublicationDates(admin,ticket,org,body?.codes)});
+    }
 
     if(action==="campaign") {
       if(cron) return json({error:"campaign_requires_user"},403);
       const campaignId=String(body?.campaignId||"").trim();
       if(!campaignId) return json({error:"campaign_required"},400);
-      return json({ok:true,...await searchCampaign(admin,ticket,org,campaignId)});
+      return json({ok:true,...await searchCampaign(admin,ticket,org,campaignId,userId,role)});
     }
 
     if(action==="analytics") {
       if(cron) return json({error:"analytics_requires_user"},403);
-      return json({ok:true,...await marketAnalytics(admin,ticket,org,body)});
+      return json({ok:true,...await marketAnalytics(admin,ticket,org,body,userId,role)});
     }
 
     if(action==="cm-sync") {
@@ -1235,7 +1311,7 @@ Deno.serve(async req=>{
 
     if(action==="cm-dashboard") {
       if(cron) return json({error:"cm_dashboard_requires_user"},403);
-      return json({ok:true,...await cmDashboard(admin,ticket,org,body)});
+      return json({ok:true,...await cmDashboard(admin,ticket,org,body,userId,role)});
     }
 
     if(action==="cm-backfill") {
@@ -1261,7 +1337,7 @@ Deno.serve(async req=>{
         .select("*").eq("order_code",code).order("line_no");
       if(itemsError) throw itemsError;
       const {data:state,error:stateError}=await admin.from("chilecompra_cm_states")
-        .select("*").eq("organization_id",org).eq("order_code",code).maybeSingle();
+        .select("*").eq("organization_id",org).eq("profile_id",userId).eq("order_code",code).maybeSingle();
       if(stateError && stateError.code!=="PGRST116") throw stateError;
       return json({ok:true,order:{...order,commercial_state:state||null},items:items||[]});
     }
@@ -1270,8 +1346,9 @@ Deno.serve(async req=>{
       if(cron) return json({error:"review_requires_user"},403);
       const opportunityId=String(body?.opportunityId||"").trim();
       if(!opportunityId) return json({error:"opportunity_required"},400);
-      const {data:campaigns}=await admin.from("chilecompra_campaigns")
-        .select("id").eq("organization_id",org);
+      let campaignQuery=admin.from("chilecompra_campaigns").select("id").eq("organization_id",org);
+      if(!["super","admin"].includes(role)) campaignQuery=campaignQuery.eq("created_by",userId);
+      const {data:campaigns}=await campaignQuery;
       const ids=(campaigns||[]).map(x=>x.id);
       if(ids.length) {
         const {error}=await admin.from("chilecompra_campaign_matches")
@@ -1310,7 +1387,7 @@ Deno.serve(async req=>{
         orgs=(data||[]).map(x=>x.id).filter(Boolean);
       } else orgs=[org];
       const results=[];
-      for(const orgId of orgs) results.push(await syncOrganization(admin,ticket,orgId));
+      for(const orgId of orgs) results.push(await syncOrganization(admin,ticket,orgId,cron?"":userId,cron?"super":role));
       return json({ok:true,syncedAt:new Date().toISOString(),results});
     }
 

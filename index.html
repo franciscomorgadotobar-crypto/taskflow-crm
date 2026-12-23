@@ -1,25 +1,26 @@
 <!doctype html>
-<html lang="es">
+<html lang="es-CL">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#1b3257" />
-  <meta name="description" content="CRM personal para gestión comercial, pipeline y seguimiento de oportunidades." />
+  <meta name="description" content="CRM personal para gestión comercial, embudo y seguimiento de oportunidades." />
   <meta name="application-name" content="CRM" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="CRM" />
   <title>CRM</title>
-  <link rel="manifest" href="manifest.webmanifest?v=2026-12-23a1" />
+  <link rel="manifest" href="manifest.webmanifest?v=2026-12-23auditoria" />
   <link rel="icon" type="image/png" href="assets/pwa-icon.svg" />
   <link rel="apple-touch-icon" href="assets/pwa-icon.svg" />
-  <link rel="stylesheet" href="styles.css?v=2026-12-23a1" />
-  <link rel="stylesheet" href="ux-v2.css?v=2026-12-23a1" />
-  <link rel="stylesheet" href="hyperfocus.css?v=2026-12-23a1" />
-  <link rel="stylesheet" href="bonvallet.css?v=2026-12-23a1" />
-  <link rel="stylesheet" href="chilecompra.css?v=2026-12-23a1" />
-  <link rel="stylesheet" href="tutorials.css?v=2026-12-23a1" />
+  <link rel="stylesheet" href="styles.css?v=2026-12-23auditoria" />
+  <link rel="stylesheet" href="ux-v2.css?v=2026-12-23auditoria" />
+  <link rel="stylesheet" href="hyperfocus.css?v=2026-12-23auditoria" />
+  <link rel="stylesheet" href="bonvallet.css?v=2026-12-23auditoria" />
+  <link rel="stylesheet" href="chilecompra.css?v=2026-12-23auditoria" />
+  <link rel="stylesheet" href="lobby.css?v=2026-12-23auditoria" />
+  <link rel="stylesheet" href="tutorials.css?v=2026-12-23auditoria" />
 </head>
 <body>
   <!-- Acceso -->
@@ -49,11 +50,12 @@
 
       <nav id="nav" class="nav" aria-label="Secciones">
         <button class="nav-item active" data-view="dashboard">Resumen</button>
-        <button class="nav-item" data-view="leads">Leads</button>
+        <button class="nav-item" data-view="leads">Prospectos</button>
         <button class="nav-item" data-view="hyperfocus">Híper Foco</button>
         <button class="nav-item" data-view="pipeline">Embudo Comercial</button>
-        <button class="nav-item" data-view="remarketing">Remarketing</button>
+        <button class="nav-item" data-view="remarketing">Reactivación</button>
         <button class="nav-item" data-view="chilecompra">ChileCompra</button>
+        <button class="nav-item" data-view="lobby">Ley de Lobby</button>
         <button class="nav-item" data-view="implementation">Implementación</button>
         <button class="nav-item" data-view="templates">Plantillas</button>
         <button class="nav-item" data-view="quotes">Cotizaciones</button>
@@ -136,7 +138,7 @@
     <form id="leadForm" class="modal-card" novalidate>
       <div class="modal-head">
         <div>
-          <h2 id="leadDialogTitle">Nuevo lead</h2>
+          <h2 id="leadDialogTitle">Nuevo prospecto</h2>
           <p>Empresa, contacto y contexto comercial.</p>
         </div>
         <button type="button" class="icon-btn" data-close-dialog="leadDialog" aria-label="Cerrar">×</button>
@@ -150,7 +152,7 @@
         <label>Origen<select id="source"></select></label>
         <label>Contacto<input id="contact" autocomplete="name" /></label>
         <label>Cargo<input id="role" /></label>
-        <label>Email<input id="email" type="email" autocomplete="email" /></label>
+        <label>Correo electrónico<input id="email" type="email" autocomplete="email" /></label>
         <label>Teléfono<input id="phone" inputmode="tel" /></label>
         <label>Etapa<select id="stage"></select></label>
         <label>Prioridad<select id="priority"><option>Alta</option><option selected>Media</option><option>Baja</option></select></label>
@@ -318,6 +320,20 @@
   </dialog>
 
   <!-- Agendar / reagendar tarea -->
+  <dialog id="callPromptDialog" class="modal">
+    <div class="modal-card narrow">
+      <div class="modal-head">
+        <div><h2 id="callPromptTitle">¿Llamaste a este prospecto?</h2><p id="callPromptSubtitle"></p></div>
+        <button type="button" class="icon-btn" data-close-dialog="callPromptDialog" aria-label="Preguntar después">×</button>
+      </div>
+      <div class="modal-actions call-prompt-actions">
+        <button type="button" class="ghost-btn" data-call-answer="dismiss" id="callPromptDismiss">No llamé</button>
+        <button type="button" class="ghost-btn" data-call-answer="no-answer">No contestó</button>
+        <button type="button" class="primary-btn" data-call-answer="register" autofocus>Sí, registrar</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="taskDialog" class="modal">
     <form id="taskForm" class="modal-card narrow" novalidate>
       <div class="modal-head">
@@ -356,7 +372,7 @@
         <label class="span-2">Nombre<input id="contactName" required /></label>
         <label>Cargo<input id="contactRole" /></label>
         <label>Teléfono<input id="contactPhone" inputmode="tel" /></label>
-        <label class="span-2">Email<input id="contactEmail" type="email" /></label>
+        <label class="span-2">Correo electrónico<input id="contactEmail" type="email" /></label>
       </div>
       <div class="modal-actions">
         <button type="button" class="ghost-btn" data-close-dialog="contactDialog">Cancelar</button>
@@ -402,7 +418,7 @@
       <div class="form-grid">
         <div class="span-2 stage-options" id="stageOptions"></div>
         <label class="span-2" id="stageLossField" hidden>Motivo de pérdida<select id="stageLossReason"></select></label>
-        <label class="span-2" id="stageRemarketingField" hidden>Motivo de remarketing<select id="stageRemarketingReason"></select></label>
+        <label class="span-2" id="stageRemarketingField" hidden>Motivo de reactivación<select id="stageRemarketingReason"></select></label>
       </div>
       <div class="modal-actions">
         <button type="button" class="ghost-btn" data-close-dialog="stageDialog">Cancelar</button>
@@ -509,12 +525,65 @@
       <div class="form-grid">
         <label class="span-2">Archivo<input id="priceImportFile" type="file" accept=".csv,.txt,.xlsx,.xls" /></label>
         <label>Nombre de la lista<input id="priceImportName" required /></label>
-        <label>Moneda de los precios<select id="priceImportCurrency"><option value="UF">UF</option><option value="CLP">CLP</option></select></label>
+        <label>Moneda de los precios<select id="priceImportCurrency"><option value="UF">UF</option><option value="CLP">CLP</option><option value="USD">USD · dólares</option></select></label>
       </div>
+      <details class="price-brand-editor" open>
+        <summary>Empresa emisora y contenido comercial</summary>
+        <div class="form-grid price-brand-grid">
+          <label class="span-2">Logo <span class="muted">(PNG, JPG o WEBP · máx. 2 MB)</span><input id="priceImportLogo" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+          <label>Nombre comercial<input id="priceImportCommercialName" placeholder="Ej. 4R Labs" /></label>
+          <label>Razón social<input id="priceImportLegalName" placeholder="Ej. Cuatro R Labs SpA" /></label>
+          <label>RUT<input id="priceImportRut" placeholder="76.123.456-7" /></label>
+          <label>Teléfono<input id="priceImportPhone" placeholder="+56 9 ..." /></label>
+          <label>Correo<input id="priceImportEmail" type="email" placeholder="contacto@empresa.cl" /></label>
+          <label>Sitio web<input id="priceImportWebsite" placeholder="www.empresa.cl" /></label>
+          <label class="span-2">Dirección<input id="priceImportAddress" placeholder="Dirección comercial" /></label>
+          <label class="span-2">Información comercial <span class="muted">(una por línea)</span>
+            <textarea id="priceImportCommercialInfo" rows="4"></textarea>
+          </label>
+        </div>
+      </details>
       <div id="priceImportPreview" class="price-import-preview"></div>
       <div class="modal-actions">
         <button type="button" class="ghost-btn" data-close-dialog="priceImportDialog">Cancelar</button>
         <button type="submit" class="primary-btn" id="priceImportSubmit" disabled>Importar lista</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Empresa emisora de una lista de precios -->
+  <dialog id="priceBrandDialog" class="modal">
+    <form id="priceBrandForm" class="modal-card wide" novalidate>
+      <div class="modal-head">
+        <div>
+          <h2>Empresa emisora</h2>
+          <p id="priceBrandSubtitle">Identidad y contenido que aparecerán en las cotizaciones de esta lista.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog="priceBrandDialog" aria-label="Cerrar">×</button>
+      </div>
+      <input type="hidden" id="priceBrandListId" />
+      <div class="price-brand-logo-row">
+        <div id="priceBrandLogoPreview" class="price-brand-logo-preview"><span>LOGO</span></div>
+        <label class="grow">Logo <span class="muted">(PNG, JPG o WEBP · máx. 2 MB)</span>
+          <input id="priceBrandLogo" type="file" accept="image/png,image/jpeg,image/webp" />
+        </label>
+      </div>
+      <div class="form-grid price-brand-grid">
+        <label>Nombre comercial<input id="priceBrandCommercialName" placeholder="Ej. 4R Labs" /></label>
+        <label>Razón social<input id="priceBrandLegalName" /></label>
+        <label>RUT<input id="priceBrandRut" /></label>
+        <label>Teléfono<input id="priceBrandPhone" /></label>
+        <label>Correo<input id="priceBrandEmail" type="email" /></label>
+        <label>Sitio web<input id="priceBrandWebsite" /></label>
+        <label class="span-2">Dirección<input id="priceBrandAddress" /></label>
+        <label class="span-2">Información comercial <span class="muted">(una por línea)</span>
+          <textarea id="priceBrandCommercialInfo" rows="5"></textarea>
+        </label>
+      </div>
+      <p class="muted price-brand-hint">Estos datos quedan asociados a esta lista. Cada cotización guarda una copia para que las cotizaciones antiguas no cambien si luego editas la empresa.</p>
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" data-close-dialog="priceBrandDialog">Cancelar</button>
+        <button type="submit" class="primary-btn">Guardar empresa</button>
       </div>
     </form>
   </dialog>
@@ -532,6 +601,7 @@
         <label>Código<input id="priceItemCode" required /></label>
         <label><span id="priceItemPriceLabel">Precio</span><input id="priceItemPrice" type="number" min="0" step="any" inputmode="decimal" required /></label>
         <label class="span-2">Nombre<input id="priceItemName" required /></label>
+        <label class="span-2">Capacidades y alcance comercial<textarea id="priceItemDescription" rows="5" maxlength="1500" placeholder="Una capacidad por línea: ítems, usuarios, almacenes y funciones incluidas"></textarea></label>
         <label>Periodicidad<select id="priceItemPeriodicity"><option value="mensual">Mensual</option><option value="unico">Único</option></select></label>
         <label>Categoría<input id="priceItemCategory" placeholder="Opcional" /></label>
         <label class="inline-check span-2"><input type="checkbox" id="priceItemActive" checked /> Activo (disponible al cotizar)</label>
@@ -557,8 +627,16 @@
           <h4>Datos del cliente</h4>
           <div class="form-grid">
             <label class="span-2">Empresa<select id="quoteLeadId" required></select></label>
-            <label>RUT<input id="quoteClientRut" readonly /></label>
-            <label>Vendedor<input id="quoteOwner" readonly /></label>
+            <label>RUT<input id="quoteClientRut" readonly placeholder="RUT de la empresa" /></label>
+            <label>Vendedor *
+              <input id="quoteSellerName" list="quoteSellerOptions" autocomplete="off" maxlength="120" placeholder="Selecciona o escribe el nombre" required />
+              <datalist id="quoteSellerOptions"></datalist>
+              <small class="muted">Selecciona del equipo o escribe cualquier nombre.</small>
+            </label>
+            <div class="span-2" id="quoteClientCompanyField" hidden>
+              <label>Nombre o razón social *<input id="quoteClientCompany" placeholder="Nombre de la empresa" autocomplete="organization" /></label>
+              <small class="muted">Se guardará solo en la cotización. No se creará un prospecto en el CRM.</small>
+            </div>
           </div>
         </section>
         <section class="quote-section">
@@ -574,13 +652,24 @@
           <h4>Condiciones</h4>
           <div class="form-grid">
             <label class="span-2">Lista de precios<select id="quotePriceList"></select></label>
-            <label>Moneda<select id="quoteCurrency"><option value="UF">UF</option><option value="CLP">CLP</option></select></label>
-            <div class="quote-uf-field">
-              <label for="quoteUfValue">Valor UF <span id="quoteUfHint" class="muted"></span></label>
+            <label>Moneda<select id="quoteCurrency"><option value="UF">UF</option><option value="CLP">CLP</option><option value="USD">USD · dólares</option></select></label>
+            <div class="quote-uf-field" id="quoteUfField">
+              <label for="quoteUfValue">Valor UF en CLP <span id="quoteUfHint" class="muted"></span></label>
               <div class="input-with-btn">
-                <input id="quoteUfValue" type="number" min="0" step="0.01" inputmode="decimal" />
+                <input id="quoteUfValue" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 41.258,26" />
                 <button type="button" class="small-btn" data-action="refresh-uf">Actualizar</button>
               </div>
+            </div>
+            <div class="quote-uf-field" id="quoteUsdField" hidden>
+              <label for="quoteUsdValue">Dólar observado (CLP por USD) <span id="quoteUsdHint" class="muted"></span></label>
+              <div class="input-with-btn">
+                <input id="quoteUsdValue" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 992,66" />
+                <button type="button" class="small-btn" data-action="refresh-usd">Actualizar</button>
+              </div>
+            </div>
+            <div class="span-2" id="quoteAbsorbIvaField" hidden>
+              <label class="inline"><input id="quoteAbsorbIva" type="checkbox" /> Absorber IVA (19%) dentro de los precios en USD</label>
+              <small class="muted">Mantiene el total final y distribuye el importe en los servicios. El cliente no verá IVA desglosado. Se aplica solo a cotizaciones USD.</small>
             </div>
             <label>Fecha cotización<input id="quoteDate" type="date" /></label>
             <label>Vencimiento<input id="quoteValidUntil" type="date" /></label>
@@ -588,16 +677,26 @@
             <label>Estado<select id="quoteStatusField"></select></label>
             <label>Forma de pago *<select id="quotePaymentMethod"></select></label>
             <label>Condición de pago *<select id="quotePaymentTerms"></select></label>
-            <label class="span-2">Observaciones<textarea id="quoteNotes" rows="2"></textarea></label>
+            <label>Modalidad<select id="quoteMode"><option value="standard">Estándar</option><option value="early">Acceso anticipado</option></select></label><div id="quoteEarlyFields" class="span-2" hidden><label>Días gratuitos<input id="quoteEarlyDays" type="number" value="60" min="0"></label><label>Precio piloto<input id="quoteEarlyPilotPrice" type="number" value="0" min="0"></label><label>Beneficio posterior<select id="quoteEarlyBenefit"><option value="40x6">40% por seis meses</option><option value="preferential12">Tarifa preferencial por doce meses</option><option value="none">Sin descuento</option></select></label><label>Alcance<textarea id="quoteEarlyScope">Funcionalidades habilitadas; mantenimiento en desarrollo.</textarea></label><label>Condiciones<textarea id="quoteEarlyConditions">Implementación, capacitación, soporte preferencial y retroalimentación.</textarea></label></div><label class="span-2">Observaciones<textarea id="quoteNotes" rows="2"></textarea></label>
           </div>
         </section>
         <section class="quote-section">
-          <h4>Líneas de servicio</h4>
+          <h4>Servicios incluidos en la cotización</h4>
           <div id="quoteLinesRoot"></div>
           <div class="quote-add-row">
             <label class="grow">Servicio<select id="quoteAddService"></select></label>
             <label>Cantidad<input id="quoteAddQty" type="number" min="1" step="1" value="1" /></label>
             <button type="button" class="ghost-btn" data-action="add-quote-line">Agregar línea</button>
+          </div>
+        </section>
+        <section class="quote-section quote-optional-section">
+          <h4>Complementos opcionales</h4>
+          <p class="muted quote-hint">Los complementos se agregan desde el catálogo y se muestran como referencia de precio; no se incluyen en el valor del contrato.</p>
+          <div id="quoteOptionalLinesRoot"></div>
+          <div class="quote-add-row">
+            <label class="grow">Producto opcional<select id="quoteOptionalService"></select></label>
+            <label>Cantidad<input id="quoteOptionalQty" type="number" min="1" step="1" value="1" /></label>
+            <button type="button" class="ghost-btn" data-action="add-quote-optional">Agregar complemento</button>
           </div>
         </section>
         <section class="quote-section">
@@ -611,10 +710,28 @@
       </div>
       <div class="modal-actions">
         <button type="button" class="ghost-btn" data-close-dialog="quoteDialog">Cancelar</button>
+        <button type="button" class="ghost-btn" data-action="quote-builder-preview">Previsualizar</button>
         <button type="button" class="ghost-btn" data-action="quote-builder-pdf">Descargar PDF</button>
+        <button type="button" class="ghost-btn" data-action="quote-builder-word">Descargar Word</button>
         <button type="submit" class="primary-btn">Guardar cotización</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Previsualizar cotización en edición -->
+  <dialog id="quotePreviewDialog" class="modal quote-preview-modal">
+    <div class="modal-card wide">
+      <div class="modal-head">
+        <div><h2>Previsualización</h2><p>Así se verá la propuesta comercial y su PDF.</p></div>
+        <button type="button" class="icon-btn" data-close-dialog="quotePreviewDialog" aria-label="Cerrar">×</button>
+      </div>
+      <div id="quoteBuilderPreviewBody" class="quote-preview-body"></div>
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" data-close-dialog="quotePreviewDialog">Volver a editar</button>
+        <button type="button" class="primary-btn" data-action="quote-builder-pdf">Descargar PDF</button>
+        <button type="button" class="ghost-btn" data-action="quote-builder-word">Descargar Word</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- Ver cotización -->
@@ -625,10 +742,13 @@
         <button type="button" class="icon-btn" data-close-dialog="quoteViewDialog" aria-label="Cerrar">×</button>
       </div>
       <div id="quoteViewBody" class="detail-body"></div>
-      <div class="modal-actions">
+      <div class="modal-actions actions">
         <button type="button" class="ghost-btn" data-close-dialog="quoteViewDialog">Cerrar</button>
         <button type="button" class="ghost-btn" id="quoteViewPdfBtn" data-action="quote-pdf">Descargar PDF</button>
+        <button type="button" class="ghost-btn" id="quoteViewWordBtn" data-action="quote-word">Descargar Word</button>
+        <button type="button" class="ghost-btn" id="quoteViewPriceListBtn" data-action="download-price-list-xlsx" title="Exporta los precios actuales de la lista asociada" hidden>Lista de precios (Excel)</button>
         <button type="button" class="ghost-btn" id="quoteViewEditBtn" data-action="edit-quote">Editar (nueva versión)</button>
+        <button type="button" class="ghost-btn quote-alternative-btn" id="quoteViewAlternativeBtn" data-action="new-quote-alternative" title="Crear otra propuesta manteniendo la original">Crear alternativa</button>
         <button type="button" class="primary-btn" id="quoteViewSendBtn" data-action="send-quote">Preparar correo</button>
       </div>
     </div>
@@ -644,7 +764,8 @@
       <input type="hidden" id="quoteSendId" />
       <div class="form-grid">
         <label class="span-2">Asunto<input id="quoteSendSubject" /></label>
-        <label class="span-2">Mensaje<textarea id="quoteSendBody" rows="12"></textarea></label>
+        <label class="span-2">Mensaje<textarea id="quoteSendBody" rows="16"></textarea></label>
+        <p class="muted span-2" style="margin:0 0 4px;font-size:12px">El correo se abrirá en tu aplicación de correo. Recuerda adjuntar el PDF de la cotización antes de enviarlo; el enlace de correo no incorpora archivos automáticamente.</p>
       </div>
       <div class="modal-actions">
         <button type="button" class="ghost-btn" data-close-dialog="quoteSendDialog">Cancelar</button>
@@ -709,7 +830,7 @@
       <div class="template-pack-grid">
         <label class="template-pack-option">
           <input id="templatePackGeneral" type="checkbox" value="general" />
-          <span><strong>Generales</strong><small>Presentación, demo, seguimiento, reactivación y remarketing.</small></span>
+          <span><strong>Generales</strong><small>Presentación, demo, seguimiento, reactivación comercial.</small></span>
         </label>
         <label class="template-pack-option">
           <input id="templatePackNeoff" type="checkbox" value="neoff" />
@@ -803,10 +924,14 @@
       <div id="teamAccessStatus" class="notice"></div>
       <div id="teamAccessTemplateStatus" class="notice team-access-template-status" hidden></div>
       <div id="teamAccessFallback" class="team-access-fallback" hidden>
-        <label>Enlace de acceso
-          <textarea id="teamAccessLink" rows="4" readonly></textarea>
-        </label>
-        <p class="muted">El correo no pudo enviarse. Comparte este enlace de un solo uso por un canal seguro.</p>
+        <textarea id="teamAccessLink" rows="1" readonly hidden aria-hidden="true"></textarea>
+        <div class="team-access-link-ready">
+          <span aria-hidden="true">↗</span>
+          <div>
+            <strong>Enlace de acceso disponible</strong>
+            <small>Es de un solo uso. Compártelo por un canal seguro.</small>
+          </div>
+        </div>
         <button type="button" class="primary-btn" data-action="team-copy-link">Copiar enlace</button>
       </div>
       <div class="modal-actions">
@@ -828,7 +953,7 @@
           <div class="button-row">
             <button id="exportBtn" class="ghost-btn">Exportar JSON</button>
             <label class="ghost-btn file-label">Importar JSON<input id="importInput" type="file" accept="application/json" hidden></label>
-            <button id="exportCsvBtn" class="ghost-btn">Exportar leads CSV</button>
+            <button id="exportCsvBtn" class="ghost-btn">Exportar prospectos CSV</button>
           </div>
         </section>
         <section id="syncSection">
@@ -847,30 +972,78 @@
     Versión de publicación. GitHub Pages manda "guardar por 10 minutos", así que sin
     esto un arreglo recién publicado no se ve hasta que pase ese rato o el usuario
     recargue a la fuerza. Al subir cambios hay que cambiar este número en TODAS las
-    líneas de abajo (buscar y reemplazar v=2026-12-23a1), incluidas las hojas de estilo
+    líneas de abajo (buscar y reemplazar v=2026-12-23auditoria), incluidas las hojas de estilo
     de arriba: si un módulo quedara sin versión, el navegador cargaría dos copias del
     mismo archivo y el CRM tendría dos estados en paralelo.
   -->
   <script type="importmap">
   {
     "imports": {
-      "./js/app.js": "./js/app.js?v=2026-12-23a1",
-      "./js/auth.js": "./js/auth.js?v=2026-12-23a1",
-      "./js/catalog.js": "./js/catalog.js?v=2026-12-23a1",
-      "./js/chilecompra.js": "./js/chilecompra.js?v=2026-12-23a1",
-      "./js/hyperfocus.js": "./js/hyperfocus.js?v=2026-12-23a1",
-      "./js/quotes.js": "./js/quotes.js?v=2026-12-23a1",
-      "./js/store.js": "./js/store.js?v=2026-12-23a1",
-      "./js/supabase.js": "./js/supabase.js?v=2026-12-23a1",
-      "./js/utils.js": "./js/utils.js?v=2026-12-23a1",
-      "./js/ux-v2.js": "./js/ux-v2.js?v=2026-12-23a1",
-      "./js/views.js": "./js/views.js?v=2026-12-23a1"
+      "./js/app.js": "./js/app.js?v=2026-12-23auditoria",
+      "./js/auth.js": "./js/auth.js?v=2026-12-23auditoria",
+      "./js/catalog.js": "./js/catalog.js?v=2026-12-23auditoria",
+      "./js/call-queue.js": "./js/call-queue.js?v=2026-12-23auditoria",
+      "./js/calls.js": "./js/calls.js?v=2026-12-23auditoria",
+      "./js/chilecompra.js": "./js/chilecompra.js?v=2026-12-23auditoria",
+      "./js/lobby.js": "./js/lobby.js?v=2026-12-23auditoria",
+      "./js/hyperfocus.js": "./js/hyperfocus.js?v=2026-12-23auditoria",
+      "./js/quotes.js": "./js/quotes.js?v=2026-12-23auditoria",
+      "./js/quote-rates.js": "./js/quote-rates.js?v=2026-12-23auditoria",
+      "./js/quote-rich-picker.js": "./js/quote-rich-picker.js?v=2026-12-23auditoria",
+      "./js/quote-optionals.js": "./js/quote-optionals.js?v=2026-12-23auditoria",
+      "./js/quote-form-compat.js": "./js/quote-form-compat.js?v=2026-12-23auditoria",
+      "./js/quote-client-copy.js": "./js/quote-client-copy.js?v=2026-12-23auditoria",
+      "./js/quote-pdf-cleanup.js": "./js/quote-pdf-cleanup.js?v=2026-12-23auditoria",
+      "./js/quote-pdf-roadmap.js": "./js/quote-pdf-roadmap.js?v=2026-12-23auditoria",
+      "./js/quote-word-export.js": "./js/quote-word-export.js?v=2026-12-23auditoria",
+      "./js/quote-implementation.js": "./js/quote-implementation.js?v=2026-12-23auditoria",
+      "./js/quote-commercial-pricing.js": "./js/quote-commercial-pricing.js?v=2026-12-23auditoria",
+      "./js/price-list-export.js": "./js/price-list-export.js?v=2026-12-23auditoria",
+      "./js/store.js": "./js/store.js?v=2026-12-23auditoria",
+      "./js/supabase.js": "./js/supabase.js?v=2026-12-23auditoria",
+      "./js/utils.js": "./js/utils.js?v=2026-12-23auditoria",
+      "./js/ux-v2.js": "./js/ux-v2.js?v=2026-12-23auditoria",
+      "./js/views.js": "./js/views.js?v=2026-12-23auditoria"
     }
   }
   </script>
-  <script src="config.js?v=2026-12-23a1"></script>
-  <script type="module" src="js/app.js?v=2026-12-23a1"></script>
-  <script type="module" src="js/ux-v2.js?v=2026-12-23a1"></script>
-  <script type="module" src="js/bonvallet.js?v=2026-12-23a1"></script>
+  <!-- Protección independiente del sistema de módulos: un error de sintaxis
+       ya no debe ocultar también el mensaje de recuperación. -->
+  <script>
+    (function () {
+      window.setTimeout(function () {
+        var auth = document.getElementById('authScreen');
+        var app = document.getElementById('appShell');
+        if (!auth || !app || !auth.hidden || !app.hidden || document.getElementById('crmBootstrapRecovery')) return;
+        var overlay = document.createElement('div');
+        overlay.id = 'crmBootstrapRecovery';
+        overlay.setAttribute('role', 'alert');
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;background:#f4f6fa;color:#172033;font:16px system-ui,sans-serif;box-sizing:border-box;';
+        var panel = document.createElement('div');
+        panel.style.cssText = 'background:white;border-radius:16px;padding:28px 22px;max-width:440px;width:100%;box-shadow:0 12px 35px rgba(20,40,70,.12);text-align:center;';
+        var title = document.createElement('h2');
+        title.textContent = 'No se pudo iniciar el CRM';
+        title.style.cssText = 'font-size:22px;margin:0 0 12px;';
+        var message = document.createElement('p');
+        message.textContent = 'La aplicación no terminó de cargar. Puedes reintentar sin perder los datos guardados en Supabase.';
+        message.style.cssText = 'font-size:15px;line-height:1.5;margin:0 0 22px;';
+        var retry = document.createElement('button');
+        retry.textContent = 'Reintentar inicio';
+        retry.style.cssText = 'background:#1b3257;color:white;border:0;border-radius:10px;padding:12px 22px;font:600 15px system-ui;cursor:pointer;';
+        retry.onclick = function () {
+          var url = new URL(window.location.href);
+          url.searchParams.set('recover', String(Date.now()));
+          window.location.replace(url.href);
+        };
+        panel.append(title, message, retry);
+        overlay.append(panel);
+        document.body.append(overlay);
+      }, 12000);
+    })();
+  </script>
+  <script src="config.js?v=2026-12-23auditoria"></script>
+  <script type="module" src="js/app.js?v=2026-12-23auditoria"></script>
+  <script type="module" src="js/ux-v2.js?v=2026-12-23auditoria"></script>
+  <script type="module" src="js/bonvallet.js?v=2026-12-23auditoria"></script>
 </body>
 </html>
