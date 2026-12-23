@@ -27,6 +27,9 @@ js/store.js            Estado del CRM: leads, levantamientos, actividades, plant
 js/quotes.js         Estado del cotizador: catálogo de servicios y cotizaciones con versionado
 js/views.js            Render de cada vista (HTML puro)
 js/hyperfocus.js        Campañas Híper Foco: importación, cola secuencial, resultados y conversión al CRM
+supabase/functions/lead-sheet-sync  Conexión automática con la planilla de leads de Meta Ads
+js/calls.js             Pregunta por las llamadas a prospectos y llave para el teléfono
+supabase/functions/call-log  Aviso de llamadas desde el teléfono (Android)
 js/app.js              Routing, diálogos, kanban, acciones y el cotizador
 hyperfocus.css          Estilos del modo Híper Foco
 apps-script/Code.gs Backend antiguo (Google Sheets) — obsoleto, se mantiene solo de referencia
@@ -98,6 +101,32 @@ Híper Foco está diseñado para trabajar bases grandes sin convertir cada fila 
 - `visita` puede ver campañas, pero no gestionarlas; `comercial`, `admin` y `super` pueden trabajar la cola.
 
 Para activar las tablas y RLS ejecuta `supabase/0008_hyperfocus.sql` después de `0007_rls_organization_scoped.sql`.
+
+## Conexión con la planilla de leads (Meta Ads)
+
+Los prospectos de la planilla de la campaña entran solos al CRM. La planilla puede seguir privada:
+
+- Un script de Google en la planilla (`apps-script/EnviarProspectos.gs`) envía cada 10 minutos las hojas "General" y "Gestión" a la Edge Function `supabase/functions/lead-sheet-sync`, identificándose con una llave. En la base solo queda la huella de la llave (`lead_sheet_sources.push_key_hash`). Nunca escribe en la planilla.
+- Cada fila nueva se crea con origen **Meta Ads**, la fecha real de llegada, teléfono con código de país, rubro del catálogo, personas en terreno en el levantamiento y el detalle del formulario en las notas.
+- Si la hoja "Gestión" ya tiene responsable y estado para ese prospecto, se respetan (Contactado, Reunión agendada, Propuesta enviada, Ganado, Descartado). Si no, entra en etapa **Lead** con responsable por turno rotativo. Los cambios posteriores en la planilla no se copian: la gestión sigue en el CRM.
+- No se duplica: cada fila queda registrada en `lead_sheet_imports` por su id (los ingresos a mano, por correo o teléfono), así que un prospecto eliminado del CRM no vuelve a entrar. Si el correo o el teléfono ya existen, la fila se vincula a ese prospecto.
+- El resultado del último envío queda en `lead_sheet_sources` (`last_sync_at`, `last_sync_status`, `last_sync_error`, `last_sync_summary`). Si el script falla, Google además avisa por correo a quien lo instaló.
+
+Requiere `supabase/migrations/202611241200_lead_sheet_sync.sql` y `202612231400_lead_sheet_push.sql`, y desplegar la función con `verify_jwt` desactivado. Una fuente sin `push_key_hash` sigue funcionando por lectura de enlace (la hoja `sheet_gid` compartida "cualquiera con el enlace puede ver", revisada por el cron cada 10 minutos).
+
+### Instalar el script o cambiar de planilla
+
+1. En la planilla: **Extensiones → Apps Script**, agregar un archivo y pegar el script con su llave.
+2. Elegir la función `crmInstalar`, presionar **Ejecutar** y autorizar.
+
+Para otra planilla, crear otra fila en `lead_sheet_sources` con su `push_key_hash` (SHA-256 de una llave nueva) e instalar el mismo script ajustando `CRM_LLAVE` y los nombres de las hojas.
+
+## Llamadas a prospectos ("¿Llamaste a…?")
+
+- **Iniciadas desde el CRM:** al tocar *Llamar* y volver a la app, pregunta si se registra. "Sí" abre el formulario de actividad prellenado; "No contestó" deja la actividad "Llamada sin respuesta." sin tocar las tareas. Funciona en Android y iPhone, sin configurar nada.
+- **Marcadas desde el teléfono (solo Android):** cada usuario genera su llave en *Mi cuenta* y configura una macro en MacroDroid (los pasos están en la misma pantalla). Al terminar una llamada, el teléfono envía el número a la Edge Function `supabase/functions/call-log`, que responde el texto de la notificación solo si el número es de un prospecto que ese usuario puede gestionar. Los demás números no se guardan.
+
+Requiere `supabase/migrations/202612231200_call_detection.sql` y desplegar `call-log` con `verify_jwt` desactivado (valida la llave de cada usuario).
 
 ## Cotizador
 
