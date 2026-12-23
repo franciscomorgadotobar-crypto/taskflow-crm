@@ -39,6 +39,7 @@ import { DEFENDER_DEFAULT, DEFENDER_HARDWARE, DEFENDER_TAGS, calculateDefender }
 import { clientServiceName, clientServiceScope, clientServiceQuantity, clientServiceModule, catalogServiceName, isInternalRepairService } from './quote-client-copy.js';
 import { isAdmin, isReadOnly, isSuper, session } from './auth.js';
 import { availableTutorialsForRole, teamTutorialStatus } from './tutorials.js';
+import { callSetup } from './calls.js';
 import {
   addDaysISO,
   daysBetween,
@@ -980,6 +981,58 @@ export function renderProfile() {
         <p class="muted settings-hint" style="margin-top:10px">
           En iPhone o iPad, usa Compartir → Añadir a pantalla de inicio.
         </p>
+      </div>
+    </div>
+    ${renderCallDetectionCard()}`;
+}
+
+function renderCallDetectionCard() {
+  if (isReadOnly()) return '';
+  const { info, token, url, body } = callSetup();
+  const active = Boolean(info?.active);
+  const status = !info
+    ? 'Sin configurar.'
+    : !active
+      ? 'Desactivada.'
+      : info.last_used_at
+        ? `Activa. Último aviso desde tu teléfono: ${fmtDateTime(info.last_used_at)}.`
+        : 'Activa. Todavía no llega ningún aviso desde tu teléfono.';
+  const field = (label, value, id) => `
+    <div class="call-setup-field">
+      <span>${label}</span>
+      <code>${e(value)}</code>
+      <button type="button" class="small-btn" data-action="copy-call-config" data-id="${id}">Copiar</button>
+    </div>`;
+
+  return `
+    <div class="card call-detect-card" style="margin-top:16px">
+      <div class="card-head">
+        <div>
+          <h3>Llamadas desde tu teléfono</h3>
+          <span class="muted">Android: al cortar con un prospecto, el CRM te pregunta si la registras.</span>
+        </div>
+      </div>
+      <div class="card-body">
+        <p class="muted settings-hint">${e(status)}</p>
+        <div class="button-row">
+          <button type="button" class="primary-btn" data-action="call-token-create">${info ? 'Generar llave nueva' : 'Generar llave'}</button>
+          ${active ? '<button type="button" class="ghost-btn" data-action="call-token-disable">Desactivar</button>' : ''}
+        </div>
+        ${token ? '<p class="settings-hint" style="margin-top:12px"><strong>Copia el cuerpo ahora:</strong> la llave no se vuelve a mostrar.</p>' : ''}
+        <details class="call-setup" ${token ? 'open' : ''}>
+          <summary>Cómo configurar el teléfono</summary>
+          ${field('Dirección (URL)', url, 'url')}
+          ${field('Cuerpo', body, 'body')}
+          <ol>
+            <li>Instala <strong>MacroDroid</strong> desde Play Store y crea una macro nueva.</li>
+            <li><strong>Activador:</strong> Llamada finalizada → cualquier número.</li>
+            <li><strong>Acción 1:</strong> establecer la variable de texto <strong>crm</strong> con un guion (-).</li>
+            <li><strong>Acción 2:</strong> Solicitud HTTP, método POST, con la dirección y el cuerpo de arriba (tipo application/json). Guarda la respuesta en la variable <strong>crm</strong> y marca «Bloquear las siguientes acciones hasta completar».</li>
+            <li><strong>Acción 3:</strong> condición «Si» la variable <strong>crm</strong> contiene <strong>Hablaste</strong> → mostrar una notificación con el texto de <strong>crm</strong> que al tocarla abra ${e(window.CRM_PERSONAL_CONFIG.publicUrl)} → «Fin de si».</li>
+            <li>Acepta los permisos que pida (incluido el registro de llamadas) y quita el ahorro de batería a MacroDroid.</li>
+          </ol>
+          <p class="muted settings-hint">Los nombres de las opciones pueden variar según la versión. Tu teléfono envía el número de cada llamada; el CRM solo guarda las que son de un prospecto tuyo.</p>
+        </details>
       </div>
     </div>`;
 }

@@ -28,6 +28,8 @@ js/quotes.js         Estado del cotizador: catálogo de servicios y cotizaciones
 js/views.js            Render de cada vista (HTML puro)
 js/hyperfocus.js        Campañas Híper Foco: importación, cola secuencial, resultados y conversión al CRM
 supabase/functions/lead-sheet-sync  Conexión automática con la planilla de leads de Meta Ads
+js/calls.js             Pregunta por las llamadas a prospectos y llave para el teléfono
+supabase/functions/call-log  Aviso de llamadas desde el teléfono (Android)
 js/app.js              Routing, diálogos, kanban, acciones y el cotizador
 hyperfocus.css          Estilos del modo Híper Foco
 apps-script/Code.gs Backend antiguo (Google Sheets) — obsoleto, se mantiene solo de referencia
@@ -124,6 +126,13 @@ update public.lead_sheet_sources set active = false where name = 'Nombre de la p
 ```
 
 El id de la planilla es la parte de la URL entre `/d/` y `/edit`; `sheet_gid` es el número que aparece después de `#gid=` al abrir la hoja. Las columnas se reconocen por el nombre del encabezado, así que la conexión sigue funcionando si Meta cambia el orden o agrega preguntas; las preguntas nuevas se copian a las notas del lead.
+
+## Llamadas a prospectos ("¿Llamaste a…?")
+
+- **Iniciadas desde el CRM:** al tocar *Llamar* y volver a la app, pregunta si se registra. "Sí" abre el formulario de actividad prellenado; "No contestó" deja la actividad "Llamada sin respuesta." sin tocar las tareas. Funciona en Android y iPhone, sin configurar nada.
+- **Marcadas desde el teléfono (solo Android):** cada usuario genera su llave en *Mi cuenta* y configura una macro en MacroDroid (los pasos están en la misma pantalla). Al terminar una llamada, el teléfono envía el número a la Edge Function `supabase/functions/call-log`, que responde el texto de la notificación solo si el número es de un prospecto que ese usuario puede gestionar. Los demás números no se guardan.
+
+Requiere `supabase/migrations/202612231200_call_detection.sql` y desplegar `call-log` con `verify_jwt` desactivado (valida la llave de cada usuario).
 
 ## Cotizador
 

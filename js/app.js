@@ -171,6 +171,7 @@ import {
   toast,
   uid
 } from './utils.js';
+import { callSetup, clearCalls, createCallToken, disableCallToken, initCalls, refreshCallSetup, scheduleCallCheck, trackCall } from './calls.js';
 
 const CFG = window.CRM_PERSONAL_CONFIG;
 
@@ -605,6 +606,9 @@ function render() {
   if (ui.view === 'templates') bindTemplateAccordion();
   if (ui.view === 'chilecompra') mountChileCompraView();
   if (ui.view === 'lobby') mountLobbyView();
+  if (ui.view === 'profile' || (ui.view === 'settings' && ui.settingsSection === 'account')) {
+    void refreshCallSetup().then((changed) => changed && render());
+  }
   crmHistorySync();
 }
 
@@ -881,6 +885,17 @@ function openActivity(leadId = '') {
   setActivityDatePreset('now');
   syncActivityFollowup(leadId, false);
   $('activityDialog').showModal();
+}
+
+/** Formulario de actividad listo para registrar una llamada que ya ocurrió. */
+function openCallActivity({ leadId, contactKey, at }) {
+  openActivity(leadId);
+  if (!$('activityDialog').open) return;
+  $('activityContactId').value = contactKey || '';
+  $('activityType').value = 'Llamada';
+  $('activityDate').value = localDateTimeInput(new Date(at));
+  markActivityDatePreset('custom');
+  $('activityDetail').focus();
 }
 
 function editActivity(id) {
@@ -3622,7 +3637,25 @@ const ACTIONS = {
     const lead = getLead(id);
     const contact = findContact(lead, btn.dataset.contact);
     if (!contact?.phone) return toast('Ese contacto no tiene teléfono.', 'error');
+    trackCall(id, btn.dataset.contact || '');
     openExternal(`tel:${contact.phone.replace(/[^\d+]/g, '')}`);
+  },
+  'call-token-create': async () => {
+    if (callSetup().info?.active && !confirm('La llave actual dejará de funcionar y habrá que pegar la nueva en el teléfono. ¿Continuar?')) return;
+    if (await createCallToken()) render();
+  },
+  'call-token-disable': async () => {
+    if (!confirm('¿Dejar de recibir avisos de llamadas desde tu teléfono?')) return;
+    if (await disableCallToken()) render();
+  },
+  'copy-call-config': async (id) => {
+    const setup = callSetup();
+    try {
+      await navigator.clipboard.writeText(id === 'body' ? setup.body : setup.url);
+      toast('Copiado.');
+    } catch {
+      toast('No se pudo copiar. Mantén presionado el texto para copiarlo.', 'error');
+    }
   },
   'open-whatsapp': (id, btn) => openComm(id, btn.dataset.contact, 'whatsapp'),
   'open-email': (id, btn) => openComm(id, btn.dataset.contact, 'email'),
@@ -5055,6 +5088,7 @@ async function start() {
   initHyperFocusUI();
   initTutorialRuntime();
   bindEvents();
+  initCalls({ onRegister: openCallActivity });
   bindNavigationMemory();
   bindCrmHistory();
   renderAuthMode();
@@ -5113,6 +5147,7 @@ async function start() {
           clearChileCompra();
           clearLobby();
           clearTutorials();
+          clearCalls();
           activeDataUserId = nextUserId;
         } catch (err) {
           console.error('No se pudo preparar el cambio de sesión', err);
@@ -5156,6 +5191,7 @@ async function start() {
           clearChileCompra();
           clearLobby();
           clearTutorials();
+          clearCalls();
           return;
         }
         if (core[0].status === 'rejected') {
@@ -5176,6 +5212,7 @@ async function start() {
         $('appShell').hidden = false;
         paintSync({ state: 'syncing', message: 'CRM listo · sincronizando módulos' });
         markCrmReady();
+        scheduleCallCheck(1200);
         if (savedLocation && ui.view === savedLocation.view) {
           void restoreSavedLocation(savedLocation, loads[3][1], generation, navigationInteractionVersion);
         } else {
@@ -5229,6 +5266,7 @@ async function start() {
       clearChileCompra();
           clearLobby();
       clearTutorials();
+      clearCalls();
       $('appShell').hidden = true;
       $('authScreen').hidden = false;
       authMode = 'signin';
@@ -5250,6 +5288,7 @@ async function start() {
       clearChileCompra();
           clearLobby();
       clearTutorials();
+      clearCalls();
       $('appShell').hidden = true;
       $('authScreen').hidden = false;
       authMode = 'signin';

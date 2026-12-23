@@ -43,6 +43,8 @@ jobs:
         run: node .github/quote-commercial-pricing.test.mjs
       - name: Probar mapeo de la planilla de leads (Meta Ads)
         run: node .github/lead-sheet-sync.test.mjs
+      - name: Probar detección de llamadas a prospectos
+        run: node .github/call-log.test.mjs
       - name: Instalar biblioteca para exportar Word
         run: npm install --no-save docx@9.5.3 jszip@3.10.1
       - name: Validar documento Word real con todas las etapas

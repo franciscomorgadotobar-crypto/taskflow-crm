@@ -1700,3 +1700,12 @@ button[disabled] { opacity: .5; cursor: not-allowed; }
 .quote-doc.qd-for-print.qd-page .qd-table td.num {
   white-space:normal;
 }
+
+/* ---------- Llamadas ---------- */
+.call-prompt-actions { flex-wrap: wrap; }
+.call-setup { margin-top: 14px; }
+.call-setup summary { cursor: pointer; font-weight: 600; }
+.call-setup-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.call-setup-field > span { width: 100%; font-size: 12px; color: var(--muted); }
+.call-setup-field code { flex: 1 1 220px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; word-break: break-all; user-select: all; font-size: 12px; }
+.call-setup ol { margin: 14px 0 8px; padding-left: 20px; display: grid; gap: 8px; overflow-wrap: anywhere; }
