@@ -8319,3 +8319,86 @@ html[data-crm-view="quotes"] #viewRoot .quote-card-contract {
     font-size: 10px;
   }
 }
+
+
+/* Ficha comercial: una decisión explícita, sin obligar a programar seguimiento. */
+.task-flow--ficha .ficha-task-decisions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+.task-flow--ficha .ficha-task-decisions > button {
+  width: 100%;
+  min-height: 42px;
+  white-space: normal;
+  line-height: 1.35;
+}
+.task-flow--ficha .ficha-task-reschedule {
+  grid-column: 1 / -1;
+  justify-self: start;
+  width: auto !important;
+}
+.task-flow--ficha[aria-busy="true"] {
+  cursor: progress;
+}
+@media (max-width: 560px) {
+  .task-flow--ficha .ficha-task-decisions {
+    grid-template-columns: 1fr;
+  }
+  .task-flow--ficha .ficha-task-reschedule {
+    width: 100% !important;
+  }
+}
+
+
+/* Catálogo de cotización integrado, sin ventanas superpuestas. */
+.quote-catalog-toolbar { display:grid; grid-template-columns:minmax(0,1fr) minmax(180px,260px); gap:10px; margin:12px 0 6px; }
+.quote-catalog-toolbar input,.quote-catalog-toolbar select { width:100%; min-width:0; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--panel); color:inherit; font:inherit; font-size:12px; }
+.quote-catalog-count { margin:6px 0 14px; font-size:11px; }
+.quote-catalog-group { margin-top:18px; }
+.quote-catalog-group h5 { font-size:14px; margin:0 0 10px; padding-bottom:7px; border-bottom:1px solid var(--border); }
+.quote-catalog-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.quote-catalog-card { display:flex; flex-direction:column; min-width:0; border:1px solid var(--border); border-radius:11px; padding:14px; background:var(--panel); gap:10px; }
+.quote-catalog-card.is-included { border-color:var(--blue); }
+.quote-catalog-card-top { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+.quote-catalog-card-top > strong { font-size:13px; min-width:0; overflow-wrap:anywhere; }
+.quote-catalog-price { flex-shrink:0; text-align:right; display:grid; gap:3px; }
+.quote-catalog-price strong { color:var(--blue); font-size:15px; white-space:nowrap; }
+.quote-catalog-price small { font-size:10px; color:var(--muted); }
+.quote-catalog-description { padding-left:17px; margin:0; display:grid; gap:4px; color:var(--muted); font-size:11.5px; line-height:1.5; overflow-wrap:anywhere; }
+.quote-catalog-card-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:auto; padding-top:10px; border-top:1px solid var(--border); }
+.quote-catalog-quantity { font-size:11px; font-weight:600; color:var(--muted); }
+.quote-catalog-actions { display:flex; align-items:center; gap:6px; margin-left:auto; }
+.quote-catalog-plus { min-width:40px; min-height:36px; font-size:22px !important; line-height:1; padding:6px 12px !important; }
+.quote-catalog-selection { margin:12px 0 0; font-size:12px; font-weight:600; }
+@media(max-width:620px) { .quote-catalog-toolbar,.quote-catalog-grid { grid-template-columns:minmax(0,1fr); } .quote-catalog-card { padding:11px; } .quote-catalog-card-top > strong { font-size:12px; } }
+
+
+/* Selección de módulos con la identidad visual del sistema TaskFlow. */
+.quote-catalog-modules { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:14px 0 10px; }
+.quote-catalog-module { --module-color:#64748b; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px; min-width:0; min-height:110px; padding:13px 8px; border:1px solid var(--module-color); border-radius:8px; background:color-mix(in srgb,var(--panel) 94%,var(--module-color)); color:var(--module-color); font:inherit; cursor:pointer; transition:background .15s,box-shadow .15s; }
+.quote-module-inventory { --module-color:#1268ee; }
+.quote-module-internal { --module-color:#dc293e; }
+.quote-module-external { --module-color:#138354; }
+.quote-module-lab { --module-color:#8055b7; }
+.quote-module-other { --module-color:#64748b; }
+.quote-catalog-module:hover,.quote-catalog-module.is-active { background:color-mix(in srgb,var(--panel) 86%,var(--module-color)); box-shadow:inset 0 0 0 1px var(--module-color); }
+.quote-catalog-module:focus-visible { outline:2px solid var(--module-color); outline-offset:3px; }
+.quote-catalog-module strong { font-size:12px; text-align:center; text-transform:uppercase; overflow-wrap:anywhere; }
+.quote-module-icon { width:30px; height:30px; display:block; flex-shrink:0; }
+.quote-module-icon svg { width:100%; height:100%; display:block; }
+.quote-module-count { font-size:10px; color:var(--muted); text-align:center; }
+.quote-catalog-modules.has-active { display:flex; flex-wrap:wrap; gap:7px; }
+.quote-catalog-modules.has-active .quote-catalog-module { flex:1 1 125px; flex-direction:row; flex-wrap:wrap; min-height:48px; gap:5px; padding:8px; }
+.quote-catalog-modules.has-active .quote-module-icon { width:19px; height:19px; }
+.quote-catalog-modules.has-active .quote-module-count { flex-basis:100%; }
+.quote-catalog-module-toolbar { grid-template-columns:auto minmax(0,1fr) minmax(160px,1fr); align-items:center; }
+.quote-catalog-module-toolbar[hidden],.quote-catalog-count[hidden] { display:none !important; }
+.quote-catalog-current { font-size:13px; }
+.quote-catalog-choose { text-align:center; padding:10px 0; }
+.quote-catalog-body .quote-catalog-group { margin-top:8px; }
+@media(max-width:620px) {
+  .quote-catalog-modules { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .quote-catalog-module { min-height:92px; }
+  .quote-catalog-module-toolbar { grid-template-columns:auto minmax(0,1fr); }
+  .quote-catalog-module-toolbar .quote-catalog-search { grid-column:1 / -1; }
+}

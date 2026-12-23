@@ -22,12 +22,15 @@ export const fmtAmount = (n, currency = 'UF') =>
 export const fmtCurrency = (n, currency = 'UF') =>
   currency === 'CLP' ? fmtMoney(n) : `${currency === 'USD' ? 'US$' : 'UF'} ${fmtAmount(n, currency)}`;
 
-export const todayISO = () => new Date().toISOString().slice(0, 10);
+export const todayISO = () => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
+  return parts.year+'-'+parts.month+'-'+parts.day;
+};
 
 /** Suma días a una fecha ISO (YYYY-MM-DD). */
 export function addDaysISO(iso, days) {
-  const d = new Date(`${iso}T00:00:00`);
-  d.setDate(d.getDate() + days);
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + Number(days));
   return d.toISOString().slice(0, 10);
 }
 

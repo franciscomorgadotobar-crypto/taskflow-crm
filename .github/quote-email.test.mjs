@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { clientServiceName, clientServiceScope } from '../js/quote-client-copy.js';
+import { clientServiceName, clientServiceScope, clientServiceModule, catalogServiceName } from '../js/quote-client-copy.js';
 import { quoteDiscountPercent } from '../js/quote-commercial-pricing.js';
 
 // Evalúa exactamente el generador del repositorio, sin red ni autenticación:
@@ -65,4 +65,34 @@ const absorb=buildQuoteEmail({...sample,absorbIva:true,
   totals:{...sample.totals,monthly:{subtotal:22,discount:2,net:20,iva:0,total:20}}}).body;
 assert.ok(absorb.includes('IVA incluido'));
 assert.ok(!absorb.includes('netos + IVA ('));
+// Gestión Interna: una versión anterior o un alcance personalizado no debe
+// ocultar que el módulo está destinado a reparaciones y/o laboratorio.
+const internalBase = {
+  code: 'GI_BASE', name: 'Gestión Interna Plan Base', periodicity: 'mensual',
+  quantity: 1, subtotal: 1, discount: 0, total: 1,
+  description: 'Plataforma web para organizar y supervisar las operaciones internas.\nCentralización de actividades y seguimiento de su ejecución.'
+};
+const internalWeb = {
+  code: 'GI_WEB', name: 'Gestión Interna Usuario Web', periodicity: 'mensual',
+  quantity: 2, subtotal: 2, discount: 0, total: 2,
+  description: 'Alcance personalizado del servicio.'
+};
+for (const item of [internalBase, internalWeb]) {
+  assert.match(clientServiceName(item), /reparaciones y laboratorio/i);
+  assert.equal(catalogServiceName(item), clientServiceName(item));
+  assert.equal(clientServiceModule(item), 'Reparaciones / laboratorio');
+  const scope = clientServiceScope(item);
+  assert.match(scope, /gestión y trazabilidad de reparaciones/i);
+  assert.match(scope, /laboratorio/i);
+  assert.equal(clientServiceScope({...item, description:scope}), scope);
+}
+assert.ok(!clientServiceScope(internalBase).includes('supervisar las operaciones internas'));
+assert.ok(clientServiceScope(internalWeb).includes(internalWeb.description));
+assert.match(clientServiceScope({code:'GI_WEB'}), /trazabilidad/);
+assert.equal(clientServiceScope({code:'GE_BASE', description:'Otro detalle'}), 'Otro detalle');
+assert.equal(clientServiceModule({code:'GE_BASE'}), 'OTs');
+assert.equal(catalogServiceName({code:'GE_BASE',name:'Plan original'}), 'Plan original');
+const internalEmail = buildQuoteEmail({...sample, items:[internalBase,internalWeb]}).body;
+assert.match(internalEmail, /Gestión Interna - Plan Base \(reparaciones y laboratorio\)/);
+assert.match(internalEmail, /Gestión Interna - Usuario Web \(reparaciones y laboratorio\)/);
 console.log('QUOTE COMMERCIAL EMAIL PASS',body.length);

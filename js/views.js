@@ -16,6 +16,10 @@ import {
 } from './catalog.js';
 import {
   activitiesOf,
+  canEditLeadLocally,
+  isChileCompraLead,
+  commercialLeads,
+  canEditTemplate,
   contactsOf,
   findContact,
   getDiscovery,
@@ -32,7 +36,7 @@ import { readOptionalQuoteData } from './quote-optionals.js';
 import { QUOTE_IMPLEMENTATION_STEPS } from './quote-implementation.js';
 import { quoteDiscountComparison, quoteDiscountPercent } from './quote-commercial-pricing.js';
 import { DEFENDER_DEFAULT, DEFENDER_HARDWARE, DEFENDER_TAGS, calculateDefender } from './defender-pricing.js';
-import { clientServiceName, clientServiceScope, clientServiceQuantity } from './quote-client-copy.js';
+import { clientServiceName, clientServiceScope, clientServiceQuantity, clientServiceModule, catalogServiceName, isInternalRepairService } from './quote-client-copy.js';
 import { isAdmin, isReadOnly, isSuper, session } from './auth.js';
 import { availableTutorialsForRole, teamTutorialStatus } from './tutorials.js';
 import {
@@ -417,13 +421,13 @@ export function renderLeads(ui) {
   return `
     <div class="card lead-list-card">
       <div class="card-head lead-list-head">
-        <h3>Leads sin calificar</h3>
-        <button class="primary-btn" data-action="new-lead">+ Nuevo lead</button>
+        <h3>Prospectos sin calificar</h3>
+        <button class="primary-btn" data-action="new-lead">+ Nuevo prospecto</button>
       </div>
       <div class="card-body">
-        <div class="notice">Al calificar un lead pasa a “Contactado” y se administra desde Pipeline.</div>
+        <div class="notice">Al calificar un prospecto pasa a “Contactado” y se administra desde el embudo comercial.</div>
         <div class="toolbar lead-toolbar">
-          <input id="leadQuery" placeholder="Buscar empresa, contacto o email" value="${e(ui.leadFilters.query)}" />
+          <input id="leadQuery" placeholder="Buscar empresa, contacto o correo" value="${e(ui.leadFilters.query)}" />
           <select id="leadOwner">
             <option value="">Todos los responsables</option>
             ${owners.map((o) => `<option ${ui.leadFilters.owner === o ? 'selected' : ''}>${e(o)}</option>`).join('')}
@@ -476,21 +480,90 @@ export function renderLeads(ui) {
 
 /* ---------------- Embudo comercial (Pipeline) ---------------- */
 
-export function filterPipeline({ query = '', stage = '', owner = '' }, pool) {
-  const base = pool || state.leads.filter((l) => PIPELINE_STAGES.includes(l.stage));
+const PIPELINE_ALL = '__all__';
+const PIPELINE_UNASSIGNED = '__unassigned__';
+
+function pipelineOwners() {
+  const ownId = session.user?.id || '';
+  if (!isAdmin()) return ownId ? [{ id: ownId, name: session.profile?.name || 'Mi embudo' }, ...(state.sharedPipeline?.owners || [])] : [];
+  const owners = new Map();
+  for (const t of state.team) {
+    if (t.id && t.active && ['super', 'admin', 'comercial'].includes(t.role)) owners.set(t.id, t.name || 'Ejecutivo');
+  }
+  for (const l of state.leads) {
+    if (l.ownerId && !owners.has(l.ownerId)) owners.set(l.ownerId, l.owner || 'Ejecutivo');
+  }
+  if (ownId && !owners.has(ownId)) owners.set(ownId, session.profile?.name || 'Mi embudo');
+  return [...owners].map(([id, name]) => ({ id, name })).sort((a,b) => a.name.localeCompare(b.name, 'es'));
+}
+
+function pipelineOwnerSelection(owner, owners = pipelineOwners()) {
+  const ownId = session.user?.id || '';
+  if (!isAdmin()) return owners.some(o => o.id === owner) ? owner : ownId || PIPELINE_UNASSIGNED;
+  if (owner === PIPELINE_ALL || owner === PIPELINE_UNASSIGNED) return owner;
+  if (owners.some(o => o.id === owner)) return owner;
+  const legacy = owners.filter(o => o.name === owner);
+  if (legacy.length === 1) return legacy[0].id;
+  return owners.some(o => o.id === ownId) ? ownId : PIPELINE_ALL;
+}
+
+function pipelineOwnerMatches(lead, selected) {
+  return selected === PIPELINE_ALL ||
+    (selected === PIPELINE_UNASSIGNED ? !lead.ownerId : lead.ownerId === selected);
+}
+
+export function filterPipeline({ query = '', stage = '', owner = '' } = {}, pool) {
+  const base = (pool || [...commercialLeads(), ...(state.sharedPipeline?.leads || [])]).filter(l => !isChileCompraLead(l) && PIPELINE_STAGES.includes(l.stage));
+  const selected = pipelineOwnerSelection(owner);
   const q = query.trim().toLowerCase();
   return base.filter((l) => {
     const haystack = `${l.company} ${l.contact} ${l.email} ${l.industry} ${l.owner}`.toLowerCase();
-    return (!q || haystack.includes(q)) && (!stage || l.stage === stage) && (!owner || l.owner === owner);
+    return pipelineOwnerMatches(l, selected) && (!q || haystack.includes(q)) && (!stage || l.stage === stage);
   });
 }
 
-function renderPipelineKanban() {
+function renderPipelineOwners(ui) {
+  const owners = pipelineOwners();
+  const selected = pipelineOwnerSelection(ui.pipelineFilters.owner, owners);
+  ui.pipelineFilters.owner = selected;
+  const pool = [...commercialLeads(), ...(state.sharedPipeline?.leads || [])].filter(l => !isChileCompraLead(l) && PIPELINE_STAGES.includes(l.stage));
+  const count = id => pool.filter(l => pipelineOwnerMatches(l, id)).length;
+  const ownId = session.user?.id || '';
+  const options = isAdmin()
+    ? [{ id: PIPELINE_ALL, name: 'Consolidado' }, ...owners, ...(count(PIPELINE_UNASSIGNED) || selected === PIPELINE_UNASSIGNED ? [{ id: PIPELINE_UNASSIGNED, name: 'Sin asignar' }] : [])]
+    : owners;
+  const current = options.find(o => o.id === selected);
+  const shared = !isAdmin() && selected !== ownId;
+  const rows = filterPipeline(ui.pipelineFilters);
+  const total = rows.reduce((sum, l) => sum + Number(l.value || 0), 0);
+  return `
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><h3>Embudo por ejecutivo</h3><span class="muted">${e(current?.name || 'Mi embudo')}${shared ? ' · Solo lectura' : ''}</span></div>
+      <div class="card-body">
+        <p class="muted" style="margin:0 0 10px">Ventas comerciales · Licitaciones y Convenio Marco se gestionan en ChileCompra.</p>
+        <div class="button-row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px" role="group" aria-label="Seleccionar embudo">
+          ${options.map(o => `<button type="button" class="small-btn ${o.id === selected ? 'active-view' : ''}" data-action="pipeline-owner" data-id="${e(o.id)}" aria-pressed="${o.id === selected}">${e(o.id === ownId ? 'Mi embudo · ' + o.name : o.name)} · ${count(o.id)}</button>`).join('')}
+        </div>
+        <div class="toolbar">
+          <input id="pipelineQuery" aria-label="Buscar prospectos" placeholder="Buscar empresa, contacto o correo" value="${e(ui.pipelineFilters.query)}" />
+          <select id="pipelineStage" aria-label="Etapa">
+            <option value="">Todas las etapas</option>
+            ${PIPELINE_STAGES.map(s => `<option value="${e(s)}" ${ui.pipelineFilters.stage === s ? 'selected' : ''}>${e(s)}</option>`).join('')}
+          </select>
+          ${shared ? '' : '<button class="small-btn" data-action="export-pipeline-csv">Exportar a Excel</button>'}
+          <span class="toolbar-summary">${rows.length} prospectos · ${fmtMoney(total)}</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderPipelineKanban(ui) {
+  const rows = filterPipeline(ui.pipelineFilters);
   return `
     <div class="notice">En escritorio arrastra las tarjetas. En móvil usa <strong>Mover</strong> para cambiar de etapa.</div>
     <div class="kanban">
       ${PIPELINE_STAGES.map((stage) => {
-        const ls = state.leads.filter((l) => l.stage === stage);
+        const ls = rows.filter((l) => l.stage === stage);
         const sum = ls.reduce((s, l) => s + Number(l.value || 0), 0);
         return `<section class="kanban-col">
           <header class="kanban-head">
@@ -552,23 +625,8 @@ const sortableTh = (label, key, sort) => {
 function renderPipelineList(ui) {
   const sort = ui.pipelineSort || { key: 'company', dir: 'asc' };
   const rows = sortPipeline(filterPipeline(ui.pipelineFilters), sort);
-  const owners = ownerNames();
-  const total = rows.reduce((s, l) => s + Number(l.value || 0), 0);
 
   return `
-    <div class="toolbar">
-      <input id="pipelineQuery" placeholder="Buscar empresa, contacto o email" value="${e(ui.pipelineFilters.query)}" />
-      <select id="pipelineStage">
-        <option value="">Todas las etapas</option>
-        ${PIPELINE_STAGES.map((s) => `<option ${ui.pipelineFilters.stage === s ? 'selected' : ''}>${e(s)}</option>`).join('')}
-      </select>
-      <select id="pipelineOwner">
-        <option value="">Todos los responsables</option>
-        ${owners.map((o) => `<option ${ui.pipelineFilters.owner === o ? 'selected' : ''}>${e(o)}</option>`).join('')}
-      </select>
-      <button class="small-btn" data-action="export-pipeline-csv">Exportar a Excel</button>
-      <span class="toolbar-summary">${rows.length} · ${fmtMoney(total)}</span>
-    </div>
     ${
       rows.length
         ? `<div class="table-wrap"><table class="data-table">
@@ -602,6 +660,16 @@ function renderPipelineList(ui) {
     }`;
 }
 
+function renderSharedPipeline(ui) {
+  const rows = sortPipeline(filterPipeline(ui.pipelineFilters), ui.pipelineSort);
+  const notice = '<div class="notice">Embudo compartido de solo lectura. Puedes consultar las etapas y valores, sin modificar oportunidades ni acceder a fichas privadas.</div>';
+  if (ui.pipelineView === 'list') return notice + (rows.length ? `<div class="table-wrap"><table class="data-table"><thead><tr>${sortableTh('Empresa','company',ui.pipelineSort)}${sortableTh('Etapa','stage',ui.pipelineSort)}${sortableTh('Valor','value',ui.pipelineSort)}${sortableTh('Gestión pendiente','nextDate',ui.pipelineSort)}</tr></thead><tbody>${rows.map(l => `<tr><td>${e(l.company)}<div class="muted">${e(l.industry || '')}</div></td><td>${stageBadge(l.stage)}</td><td>${fmtMoney(l.value)}</td><td>${e(l.nextAction || '—')}<div class="muted">${e(fmtDate(l.nextDate))}</div></td></tr>`).join('')}</tbody></table></div>` : empty('Sin prospectos','No hay oportunidades visibles con estos filtros.'));
+  return notice + `<div class="kanban">${PIPELINE_STAGES.map(stage => {
+    const ls = rows.filter(l => l.stage === stage);
+    return `<section class="kanban-col"><header class="kanban-head"><span>${e(stage)}</span><span class="kanban-count">${ls.length}</span></header><div class="kanban-sum">${fmtMoney(ls.reduce((sum,l)=>sum+Number(l.value||0),0))}</div><div class="kanban-list">${ls.map(l=>`<article class="deal-card" draggable="false"><div class="deal-company">${e(l.company)}</div><div class="meta">${e(l.industry || l.owner || '')}</div><div class="money">${fmtMoney(l.value)}</div><div class="meta">${e(l.nextAction || 'Sin tarea agendada')}</div><span class="muted">Solo lectura</span></article>`).join('')}</div></section>`;
+  }).join('')}</div>`;
+}
+
 export function renderPipeline(ui) {
   const view = ui.pipelineView || 'kanban';
   return `
@@ -611,7 +679,8 @@ export function renderPipeline(ui) {
         <button class="small-btn ${view === 'list' ? 'active-view' : ''}" data-action="pipeline-view-list">Vista lista</button>
       </div>
     </div>
-    ${view === 'list' ? renderPipelineList(ui) : renderPipelineKanban()}`;
+    ${renderPipelineOwners(ui)}
+    ${!isAdmin() && ui.pipelineFilters.owner !== session.user?.id ? renderSharedPipeline(ui) : view === 'list' ? renderPipelineList(ui) : renderPipelineKanban(ui)}`;
 }
 
 /* ---------------- Implementación ---------------- */
@@ -636,7 +705,7 @@ export function renderImplementation() {
                       <td>${fmtMoney(l.value)}</td>
                       <td>${e((d.modules || []).join(', ') || 'Sin levantamiento')}</td>
                       <td>${e(d.integrations || '—')}</td>
-                      <td>${e(l.nextAction || 'Coordinar kick-off')}<div class="muted">${e(fmtDate(l.nextDate))}</div></td>
+                      <td>${e(l.nextAction || 'Coordinar reunión de inicio')}<div class="muted">${e(fmtDate(l.nextDate))}</div></td>
                       <td><button class="small-btn" data-action="open-discovery" data-id="${l.id}">Ver alcance</button></td>
                     </tr>`;
                   })
@@ -654,7 +723,7 @@ export function renderRemarketing() {
   const rows = state.leads.filter((l) => l.stage === 'Remarketing');
   return `
     <div class="card">
-      <div class="card-head"><h3>Prospectos en remarketing</h3><span class="muted">${rows.length} prospecto(s)</span></div>
+      <div class="card-head"><h3>Prospectos en reactivación</h3><span class="muted">${rows.length} prospecto(s)</span></div>
       <div class="card-body">
         <div class="notice">Prospectos con un "no" temporal (no ahora, el próximo año, etc.). Usá los correos de seguimiento para retomar contacto sin perder el hilo.</div>
         ${
@@ -728,7 +797,7 @@ export function templatePreviewHtml({ channel, subject, body }, leadId) {
 export function renderTemplates(ui) {
   const leadId = ui.templateLead;
   const channelFilter = ui.templateChannel || '';
-  const rows = state.templates.filter((t) => !channelFilter || t.channel === channelFilter || t.channel === 'both');
+  const rows = state.templates.filter((t) => !channelFilter || t.channel === channelFilter || t.channel === 'both').sort((a,b) => Number(Boolean(a.ownerId)) - Number(Boolean(b.ownerId)) || a.name.localeCompare(b.name, 'es'));
   const previewName = leadId ? getLead(leadId)?.company : 'ejemplo genérico';
 
   return `
@@ -740,13 +809,14 @@ export function renderTemplates(ui) {
         </div>
         <div class="template-head-actions">
           ${isSuper() ? '<button class="ghost-btn" data-action="template-packages">Cargar paquete</button>' : ''}
-          <button class="primary-btn" data-action="new-template">+ Nueva plantilla</button>
+          ${!isReadOnly() ? '<button class="primary-btn" data-action="new-template" data-personal="true">+ Personal</button>' : ''}
+           ${isAdmin() ? '<button class="ghost-btn" data-action="new-template">+ Corporativa</button>' : ''}
         </div>
       </div>
       <div class="card-body">
         <div class="notice">
           <strong>Cómo funciona:</strong> aquí preparas mensajes reutilizables con variables como <code>{{empresa}}</code> o <code>{{nombre}}</code>.
-          Las variables se completan al usar la plantilla desde la ficha de una empresa. <strong>Esta pantalla no envía mensajes.</strong>
+          Las variables se completan al usar la plantilla desde la ficha de una empresa. <strong>Esta pantalla no envía mensajes.</strong> Las corporativas son compartidas; las personales son privadas de tu cuenta.
         </div>
 
         <div class="toolbar template-toolbar">
@@ -767,10 +837,10 @@ export function renderTemplates(ui) {
             ? `<div class="template-list">
                 ${rows
                   .map(
-                    (t) => `<details class="template-item" data-id="${t.id}" ${ui.templateOpen === t.id ? 'open' : ''}>
+                    (t, index) => `${index === 0 || Boolean(rows[index-1].ownerId) !== Boolean(t.ownerId) ? `<h4 style="margin:12px 0 4px">${t.ownerId ? 'Mis plantillas personales' : 'Plantillas corporativas'}</h4>` : ''}<details class="template-item" data-id="${t.id}" ${ui.templateOpen === t.id ? 'open' : ''}>
                       <summary>
                         <span class="template-title">${e(t.name || 'Sin nombre')}</span>
-                        <span class="badge">${e(channelLabel(t.channel))}</span>
+                        <span class="badge">${e(channelLabel(t.channel))}</span><span class="muted">${t.ownerId ? 'Personal' : 'Corporativa'}${canEditTemplate(t) ? '' : ' · Solo lectura'}</span>
                         <span class="template-peek">${e((t.body || '').replace(/\s+/g, ' ').slice(0, 70))}…</span>
                         <span class="unsaved-flag">Sin guardar</span>
                       </summary>
@@ -778,22 +848,22 @@ export function renderTemplates(ui) {
                       <div class="template-editor">
                         <div class="template-fields">
                           <label>Nombre
-                            <input class="template-name" data-template-name="${t.id}" value="${e(t.name)}" placeholder="Ej. Presentación general" />
+                            <input class="template-name" data-template-name="${t.id}" value="${e(t.name)}" placeholder="Ej. Presentación general" ${canEditTemplate(t) ? '' : 'readonly'} />
                           </label>
                           <label>Canal
-                            <select class="template-channel" data-template-channel="${t.id}">
+                            <select class="template-channel" data-template-channel="${t.id}" ${canEditTemplate(t) ? '' : 'disabled'}>
                               ${TEMPLATE_CHANNELS.map((c) => `<option value="${c.id}" ${t.channel === c.id ? 'selected' : ''}>${e(c.label)}</option>`).join('')}
                             </select>
                           </label>
                           <label class="span-2 template-subject-field" ${t.channel === 'whatsapp' ? 'hidden' : ''}>Asunto del correo
-                            <input class="template-subject" data-template-subject="${t.id}" value="${e(t.subject)}" placeholder="Asunto que verá el destinatario" />
+                            <input class="template-subject" data-template-subject="${t.id}" value="${e(t.subject)}" placeholder="Asunto que verá el destinatario" ${canEditTemplate(t) ? '' : 'readonly'} />
                           </label>
                           <label class="span-2">Mensaje
-                            <textarea data-template-body="${t.id}" rows="9">${e(t.body)}</textarea>
+                            <textarea data-template-body="${t.id}" rows="9" ${canEditTemplate(t) ? '' : 'readonly'}>${e(t.body)}</textarea>
                           </label>
                         </div>
 
-                        <div class="var-chips">
+                        <div class="var-chips" ${canEditTemplate(t) ? '' : 'hidden'}>
                           <span class="muted">Insertar variable:</span>
                           ${TEMPLATE_VARIABLES.map(
                             (v) => `<button type="button" class="var-chip" data-action="insert-var" data-id="${t.id}" data-var="${e(v)}">${e(v)}</button>`
@@ -821,9 +891,10 @@ export function renderTemplates(ui) {
                         </div>
 
                         <div class="template-actions">
-                          <button class="small-btn danger" data-action="delete-template" data-id="${t.id}">Eliminar</button>
+                          ${canEditTemplate(t) ? `<button class="small-btn danger" data-action="delete-template" data-id="${t.id}">Eliminar</button>` : ''}
                           <button class="small-btn" data-action="copy-template" data-id="${t.id}">Copiar mensaje</button>
-                          <button class="primary-btn" data-action="save-template" data-id="${t.id}">Guardar plantilla</button>
+                          ${canEditTemplate(t) ? `<button class="primary-btn" data-action="save-template" data-id="${t.id}">Guardar plantilla</button>` : ''}
+                           ${!t.ownerId && !isReadOnly() ? `<button class="small-btn" data-action="duplicate-personal-template" data-id="${t.id}">Duplicar como personal</button>` : ''}
                         </div>
                       </div>
                     </details>`
@@ -1229,10 +1300,12 @@ function quoteOptionRow(q, index) {
       </div>
     </div>
     <div class="quote-option-meta">${e(q.sellerName || q.owner || 'Sin vendedor')} · actualizada ${e(fmtDateTime(q.updatedAt))}</div>
+    ${q.acceptedDate && q.status==='aceptada' ? `<div class="quote-option-meta">Aceptada el ${e(fmtDate(q.acceptedDate))} · ${e(({email:'Correo electrónico',whatsapp:'WhatsApp',verbal:'Confirmación verbal',oc:'Orden de compra del cliente',signed:'Cotización firmada'})[q.acceptanceMethod] || '')}${q.acceptanceNotes ? ` · ${e(q.acceptanceNotes)}` : ''}</div>` : ''}
     <div class="actions quote-option-actions">
       <button type="button" class="small-btn" data-action="view-quote" data-id="${e(q.id)}">Ver cotización</button>
       <button type="button" class="small-btn" data-action="edit-quote" data-id="${e(q.id)}">Editar (nueva versión)</button>
       <button type="button" class="small-btn" data-action="send-quote" data-id="${e(q.id)}">Preparar correo</button>
+      ${!isReadOnly() && q.isCurrent && (isAdmin() || q.ownerId === session.user?.id) && (!q.leadId || canEditLeadLocally(q.leadId)) && !(q.status === 'aceptada' && q.acceptedDate) ? `<button type="button" class="primary-btn" data-action="accept-quote" data-id="${e(q.id)}">Registrar aceptación</button>` : ''}
       ${isAdmin() || q.ownerId === session.user?.id ? `<button type="button" class="small-btn danger" data-action="delete-quote" data-id="${e(q.id)}">Eliminar</button>` : ''}
     </div>
     ${versions.length > 1 ? `<details class="quote-option-history">
@@ -1280,7 +1353,7 @@ export function renderQuotesSection(leadId) {
 export const PERIODICITY_LABEL = { unico: 'Único', mensual: 'Mensual' };
 
 function renderPriceListItems(list) {
-  const items = itemsOfPriceList(list.id);
+  const items = [...itemsOfPriceList(list.id)].sort((a, b) => Number(a.price) - Number(b.price) || a.name.localeCompare(b.name, 'es'));
   const admin = isAdmin();
   return `
     <div class="card" style="margin-top:16px">
@@ -1461,7 +1534,7 @@ function renderCommercialQuoteV2() {
   const items = list ? itemsOfPriceList(list.id).filter(x => x.active) : [];
   return '<section class="card" style="padding:24px"><h2>Propuesta comercial · TaskFlow</h2><p>Seleccione las soluciones, revise las capacidades incluidas y prepare una propuesta clara para su cliente.</p>' +
     '<div class="form-grid"><label>Empresa<input id="v2Company" placeholder="Nombre de la empresa"></label><label>Contacto<input id="v2Contact" placeholder="Nombre del contacto"></label><label>Modalidad<select id="v2Mode"><option value="standard">Comercial estándar</option><option value="early">Acceso anticipado</option></select></label></div>' +
-    '<h3>Selecciona las soluciones</h3><div class="list">' + items.map(item=>'<label style="display:flex;align-items:center;gap:12px;padding:12px;border-bottom:1px solid #8883"><input type="checkbox" class="v2-select" data-code="'+e(item.code)+'" data-price="'+item.price+'" data-id="'+e(item.id)+'" data-period="'+e(item.periodicity)+'"><span style="flex:1"><strong>'+e(commercialName(item))+'</strong><small style="display:block">'+e(item.category)+' · '+e(item.periodicity === 'unico' ? 'Pago único' : 'Mensual')+'</small>'+(item.description ? '<small class="price-item-scope" style="display:block">'+e(item.description)+'</small>' : '')+'</span><span>'+fmtAmount(item.price,list.currency)+' '+e(list.currency)+'</span><input type="number" class="v2-qty" value="1" min="1" step="1" style="width:65px" aria-label="Cantidad"></label>').join('') +
+    '<h3>Selecciona las soluciones</h3><div class="list">' + items.map(item=>'<label style="display:flex;align-items:center;gap:12px;padding:12px;border-bottom:1px solid #8883"><input type="checkbox" class="v2-select" data-code="'+e(item.code)+'" data-price="'+item.price+'" data-id="'+e(item.id)+'" data-period="'+e(item.periodicity)+'"><span style="flex:1"><strong>'+e(commercialName(item))+'</strong><small style="display:block">'+e(item.category)+' · '+e(item.periodicity === 'unico' ? 'Pago único' : 'Mensual')+'</small>'+((item.description || isInternalRepairService(item)) ? '<small class="price-item-scope" style="display:block">'+e(isInternalRepairService(item) ? clientServiceScope(item) : item.description)+'</small>' : '')+'</span><span>'+fmtAmount(item.price,list.currency)+' '+e(list.currency)+'</span><input type="number" class="v2-qty" value="1" min="1" step="1" style="width:65px" aria-label="Cantidad"></label>').join('') +
     '</div><div id="v2Summary" class="card" style="margin-top:18px;padding:18px">Selecciona los servicios para preparar tu propuesta.</div><div class="button-row" style="margin-top:16px"><button type="button" class="primary-btn" data-action="v2-print">Descargar propuesta PDF V2</button></div><p class="muted">Los importes se calculan en '+e(list?.currency || 'UF')+' con la lista vigente, sin alterar la cotización tradicional.</p></section>';
 }
 
@@ -1563,6 +1636,8 @@ export function quoteDocHtml(doc) {
   const setup = quotedLines.filter((l) => l.periodicity === 'unico');
   const monthly = quotedLines.filter((l) => l.periodicity !== 'unico');
   const amount = (n) => fmtAmount(n, cur);
+  const scopeHtml = (item) => `<ul class="qd-line-scope">${clientServiceScope(item).split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => `<li>${e(line.replace(/^[-•]\s*/, ''))}</li>`).join('')}</ul>`;
+  const moduleTag = item => `<span class="qd-billing-tag qd-module-tag">${e(clientServiceModule(item))}</span>`;
   // Bloques cortos e indivisibles para html2pdf: una tabla HTML larga puede
   // partir un <tr> aunque tenga break-inside: avoid. Cada bloque lleva una
   // cabecera propia y puede comenzar en otra hoja sin dividir ningún pack.
@@ -1584,8 +1659,8 @@ export function quoteDocHtml(doc) {
       <tbody>${rows.map((l) => `<tr>
         <td data-label="Solución">
           <strong>${e(commercialName(l))}</strong>
-          <span class="qd-billing-tag ${l.periodicity === 'unico' ? 'qd-billing-once' : 'qd-billing-monthly'}">${l.periodicity === 'unico' ? 'Pago único' : 'Mensual'}</span>
-          ${l.description ? `<div class="qd-service-highlight">${e(l.description.split(/\r?\n/)[0])}</div>` : ''}
+          ${moduleTag(l)}
+          ${scopeHtml(l)}
         </td>
         <td class="num" data-label="Cantidad">${fmtNumber(l.quantity)}</td>
         <td class="num" data-label="Valor unitario ${cur}">${amount(l.unitPrice)}</td>
@@ -1660,17 +1735,6 @@ export function quoteDocHtml(doc) {
       </section>
       ${early ? `<section class="qd-commercial"><h3>Acceso Anticipado TaskFlow</h3><p>Piloto: ${e(early.days)} días. Precio piloto: ${amount(early.pilotPrice)}.</p><p>Alcance: ${e(early.scope)}</p><p>Condiciones: ${e(early.conditions)}</p><p>Beneficio posterior: ${e(early.benefit === '40x6' ? '40 % por seis meses' : early.benefit === 'preferential12' ? 'Tarifa preferencial por doce meses' : 'Sin descuento')}</p><p>Los precios siguientes corresponden a contratación posterior opcional.</p></section>` : ''}
       ${cleanNotes ? `<p class="qd-notes"><strong>Observaciones:</strong> ${e(cleanNotes)}</p>` : ''}
-      ${quotedLines.length ? `<section class="qd-included-capacities">
-        <h4>Qué incluye cada solución contratada</h4>
-        <p class="qd-scope-lead">Detalle de las plataformas, accesos, servicios y capacidades incluidos en esta propuesta.</p>
-        <div class="qd-plan-grid">${quotedLines.map((service) => `
-          <div class="qd-plan-card">
-            <strong>${e(commercialName(service))}</strong>
-            <div class="qd-scope-quantity">${e(clientServiceQuantity(service))}</div>
-            <ul>${service.description.split(/\r?\n/).filter(Boolean).map((feature) => `<li>${e(feature)}</li>`).join('')}</ul>
-          </div>`).join('')}</div>
-      </section>` : ''}
-
       ${commercialInfo.length ? `
         <section class="qd-commercial qd-included-benefits">
           <h4>Incluidos</h4>
@@ -1699,7 +1763,7 @@ export function quoteDocHtml(doc) {
           <table class="qd-table qd-optional-table">
             <thead><tr><th>Complemento</th><th class="num">Cant.</th><th class="num">Precio unit. ${cur}</th><th class="num">Valor referencial ${cur}</th></tr></thead>
             <tbody>${group.map((it) => `<tr>
-              <td data-label="Complemento"><strong>${e(it.name)}</strong>${it.description ? `<div class="qd-service-highlight">${e(it.description.split(/\r?\n/)[0])}</div>` : ''}</td>
+              <td data-label="Complemento"><strong>${e(catalogServiceName(it))}</strong> ${moduleTag(it)}${scopeHtml(it)}</td>
               <td class="num" data-label="Cantidad">${fmtNumber(it.quantity)}</td>
               <td class="num" data-label="Precio unitario ${cur}">${amount(it.unitPrice)}<div class="qd-muted">${it.includesIva ? 'IVA incluido' : 'neto + IVA'} · ${it.periodicity === 'unico' ? 'pago único' : 'mensual'}</div></td>
               <td class="num" data-label="Valor referencial ${cur}"><strong>${amount(it.total)}</strong><div class="qd-muted">IVA incluido</div></td>
@@ -1767,6 +1831,7 @@ export function quoteDocFromSaved(q) {
         row.id === item.priceListItemId && row.priceListId === q.priceListId);
       return {
         ...item,
+        category: item.category || currentCatalog?.category || '',
         description: item.description?.trim() || currentCatalog?.description || ''
       };
     }),
@@ -1816,7 +1881,7 @@ export function quoteLinesHtml(builder) {
   const calcItem = (ref) => builder.calc?.items?.find((x) => x.ref === ref);
   const calcLine = (ref) => builder.calc?.lines?.find((x) => x.ref === ref);
   const dash = '—';
-  if (!builder.items.length) return '<p class="muted">Sin líneas. Elige un servicio de la lista y agrégalo.</p>';
+  if (!builder.items.length) return '<p class="muted">Sin líneas. Agrega servicios desde el catálogo con el botón +.</p>';
   return `<div class="table-wrap"><table class="data-table quote-lines-table">
     <thead><tr><th>Servicio</th><th class="num">Cant.</th><th class="num">P. unit. ${cur}</th><th class="num">Subtotal</th><th class="num">Dscto</th><th class="num">Total</th><th></th></tr></thead>
     <tbody>${builder.items
@@ -1847,7 +1912,7 @@ export function quoteOptionalLinesHtml(builder) {
     <tbody>${builder.optionalItems.map((it, index) => {
       const value = buildQuoteOptionalItems({ ...builder, optionalItems: [it] })[0];
       return `<tr>
-        <td><strong>${e(value?.name || it.name || 'Producto no disponible')}</strong><div class="muted">${e((value?.periodicity || it.periodicity) === 'unico' ? 'Pago único' : 'Mensual')}</div>${quoteLineDetailHtml(quoteState.priceListItems.find((row) => row.id === it.priceListItemId) || value || it)}</td>
+        <td><strong>${e(catalogServiceName(value || it) || it.name || 'Producto no disponible')}</strong><div class="muted">${e((value?.periodicity || it.periodicity) === 'unico' ? 'Pago único' : 'Mensual')}</div>${quoteLineDetailHtml(quoteState.priceListItems.find((row) => row.id === it.priceListItemId) || value || it)}</td>
         <td><input type="number" class="cell-input qty" min="1" step="1" data-quote-optional-qty="${index}" value="${e(it.quantity)}" aria-label="Cantidad de ${e(it.name || 'complemento')}" /></td>
         <td>${value ? fmtAmount(value.unitPrice, currency) : 'Falta tipo de cambio'}</td>
         <td><strong>${value ? fmtAmount(value.total, currency) : '—'}</strong></td>
@@ -2113,14 +2178,9 @@ export function renderLeadDetail(id) {
   const task = taskOf(l);
   const taskOverdue = Boolean(task && (!task.date || task.date < today));
 
-  const primary = contacts[0] || null;
+  const canManageTask = !isReadOnly() && canEditLeadLocally(l);
   const nextTaskBody = task
-    ? `<div class="task-flow task-flow--ficha" data-task-flow="ficha">
-        <div class="task-flow-progress" aria-label="Flujo de gestión">
-          <span class="is-active" data-flow-indicator="1"><b>1</b> Gestión</span>
-          <i></i>
-          <span data-flow-indicator="2"><b>2</b> Siguiente acción</span>
-        </div>
+    ? `<div class="task-flow task-flow--ficha" data-task-flow="ficha" data-task-signature="${e(JSON.stringify([l.id, task.type, task.note, task.date]))}">
 
         <section class="task-flow-step is-active" data-flow-step="1">
           <div class="next-highlight ${taskOverdue ? 'overdue-box' : ''}">
@@ -2133,27 +2193,30 @@ export function renderLeadDetail(id) {
               ${taskOverdue ? '<span class="badge danger">Vencida</span>' : ''}
             </div>
           </div>
-          <div class="actions task-flow-channels" aria-label="Canales para realizar la gestión">
-            <button class="small-btn task-flow-channel-btn" data-action="call-contact" data-id="${l.id}" data-contact="${primary?.key || ''}" ${primary?.phone ? '' : 'disabled title="Sin teléfono registrado"'}>Llamar</button>
-            <button class="small-btn task-flow-channel-btn task-flow-channel-btn--whatsapp" data-action="open-whatsapp" data-id="${l.id}" data-contact="${primary?.key || ''}" ${primary?.phone ? '' : 'disabled title="Sin teléfono registrado"'}>WhatsApp</button>
-            <button class="small-btn task-flow-channel-btn" data-action="open-email" data-id="${l.id}" data-contact="${primary?.key || ''}" ${primary?.email ? '' : 'disabled title="Sin correo registrado"'}>Correo</button>
-          </div>
-          <div class="task-form task-flow-current-form">
-            <label class="span-2">¿Cómo resultó?
-              <textarea id="fichaResult" rows="4" placeholder="Qué pasó, qué dijeron, en qué quedaron"></textarea>
+          ${canManageTask ? `<div class="task-form task-flow-current-form">
+            <label class="span-2">Resultado de la gestión <span class="muted">(opcional)</span>
+              <textarea id="fichaResult" rows="3" placeholder="Registra qué ocurrió o los acuerdos alcanzados"></textarea>
+            </label>
+            <label class="span-2">¿Cómo se realizó la gestión?
+              <select id="fichaActualType">
+                <option value="" ${task.type ? '' : 'selected'}>Sin especificar</option>
+                ${[...new Set([...ACTIVITY_TYPES, ...(task.type ? [task.type] : [])])].map(type => `<option value="${e(type)}" ${type === task.type ? 'selected' : ''}>${e(type)}</option>`).join('')}
+              </select>
+              <small class="muted">Si cambió la modalidad, selecciona la que realmente utilizaste.</small>
             </label>
           </div>
-          <p class="muted form-note task-flow-note">Si no pudiste realizarla, reagéndala sin cerrarla.</p>
-          <div class="actions task-form-actions task-flow-footer">
-            <button class="small-btn" data-action="reschedule-task" data-id="${l.id}">Reagendar</button>
-            <button class="primary-btn" data-action="ficha-task-continue" data-id="${l.id}">Continuar →</button>
+          <div class="actions task-form-actions task-flow-footer task-flow-footer--stack ficha-task-decisions">
+            <button type="button" class="primary-btn" data-action="ficha-task-close-no-next" data-id="${l.id}">✓ Marcar como realizada</button>
+            <button type="button" class="ghost-btn" data-action="ficha-task-continue" data-id="${l.id}">Realizar y agendar siguiente</button>
+            <button type="button" class="small-btn ficha-task-reschedule" data-action="reschedule-task" data-id="${l.id}">Reagendar tarea pendiente</button>
           </div>
+          <p class="muted form-note task-flow-note">Marcar como realizada cierra la tarea y la registra en Actividad. Reagendar mantiene la tarea pendiente.</p>` : '<p class="muted form-note task-flow-note">Solo el responsable o un perfil autorizado puede gestionar esta tarea.</p>'}
         </section>
 
         <section class="task-flow-step" data-flow-step="2" hidden>
           <div class="task-flow-completed-summary">
             <span class="task-flow-check">✓</span>
-            <div><strong>Resultado listo</strong><span>Ahora define qué debe ocurrir después.</span></div>
+            <div><strong>Agendar siguiente acción</strong><span>La tarea actual se marcará como realizada al guardar la nueva.</span></div>
           </div>
           <div class="task-form">
             <div class="span-2 task-type-row" data-task-type-group="ficha">
@@ -2166,14 +2229,14 @@ export function renderLeadDetail(id) {
             <label class="span-2">Fecha de la siguiente acción<input id="fichaNextDate" type="date" /></label>
           </div>
           <div class="actions task-form-actions task-flow-footer task-flow-footer--stack">
-            <button class="primary-btn" data-action="complete-task-inline" data-id="${l.id}">Guardar y agendar</button>
-            <button class="ghost-btn" data-action="ficha-task-close-no-next" data-id="${l.id}">Cerrar sin próxima acción</button>
-            <button class="link-btn task-flow-back" data-action="ficha-task-back" data-id="${l.id}">← Volver al resultado</button>
+            <button class="primary-btn" data-action="complete-task-inline" data-id="${l.id}">Marcar realizada y agendar</button>
+            <button class="ghost-btn" data-action="ficha-task-close-no-next" data-id="${l.id}">Solo marcar como realizada</button>
+            <button class="link-btn task-flow-back" data-action="ficha-task-back" data-id="${l.id}">← Volver a la tarea pendiente</button>
           </div>
         </section>
       </div>`
     : `<p class="muted">Sin gestión pendiente para este prospecto.</p>
-       <div class="actions"><button class="small-btn" data-action="reschedule-task" data-id="${l.id}">Agendar tarea</button></div>`;
+       ${canManageTask ? `<div class="actions"><button class="primary-btn" data-action="reschedule-task" data-id="${l.id}">Agendar nueva tarea</button></div>` : ''}`;
 
   return `
     <div class="detail-grid">

@@ -27,6 +27,7 @@ import {
   addTemplate,
   clearLocal,
   canEditLeadLocally,
+  canEditTemplate,
   contactsOf,
   deleteActivity,
   deleteAllVisibleLeads,
@@ -78,6 +79,7 @@ import {
   previewQuote,
   savePriceListItem,
   saveQuote,
+  registerQuoteAcceptance,
   startRealtime as quotesStartRealtime,
   state as quoteState,
   stopRealtime as quotesStopRealtime,
@@ -88,16 +90,18 @@ import {
 } from './quotes.js';
 import { fetchQuoteRate, formatQuoteRate, parseQuoteRate } from './quote-rates.js';
 import { DEFENDER_DEFAULT, defenderConfig, defenderPriceListName, defenderPriceListItems, defenderQuoteLines, defenderNotes } from './defender-pricing.js';
-import { enhanceQuoteProductSelect } from './quote-rich-picker.js';
+import { mountQuoteCatalog } from './quote-rich-picker.js';
+import { clientServiceScope, isInternalRepairService } from './quote-client-copy.js';
 import { readOptionalQuoteData, writeOptionalQuoteData } from './quote-optionals.js';
 import { ensureQuoteFormControls, ensurePriceItemDescription } from './quote-form-compat.js';
-import { addQuotePdfFooters, trimTrailingEmptyQuotePages } from './quote-pdf-cleanup.js';
-import { placeQuoteRoadmap } from './quote-pdf-roadmap.js';
+import { addQuotePdfFooters } from './quote-pdf-cleanup.js';
+import { composeQuotePages } from './quote-pdf-roadmap.js';
 import { downloadQuoteWord } from './quote-word-export.js';
 import { downloadPriceListCsv, downloadPriceListXlsx, downloadAllPriceListsXlsx } from './price-list-export.js';
 import { isAdmin, isReadOnly, isSuper, onAuthChange, resetPassword, session, signIn, signOut, signUp } from './auth.js';
 import { canAccessView, firstAccessibleView } from './access.js';
 import { supabase } from './supabase.js';
+import { initSpanishDates } from './spanish-dates.js';
 import {
   clearLocal as hyperFocusClearLocal,
   hydrate as hyperFocusHydrate,
@@ -118,7 +122,7 @@ import {
   onChileCompraChange,
   renderChileCompra
 } from './chilecompra.js';
-import { hydrateLobby, clearLobby, renderLobby, mountLobbyView, onLobbyChange } from './lobby.js';
+import { lobbyState, hydrateLobby, clearLobby, renderLobby, mountLobbyView, onLobbyChange } from './lobby.js';
 import {
   clearTutorials,
   hydrateTutorials,
@@ -421,6 +425,161 @@ const VIEWS = {
   settings: ['Configuración', 'Preferencias y administración.', renderSettings]
 };
 
+
+/* ---------- Historial de navegación (Atrás de Android / navegador) ---------- */
+const CRM_HISTORY_KEY = 'taskflowNavigation';
+let crmHistoryToken = '';
+let crmHistoryUser = '';
+let crmHistoryEntry = null;
+let crmHistoryRestoring = false;
+let crmHistoryGuard = false;
+
+function crmHistorySnapshot() {
+  const saved = navigationSnapshot();
+  saved.detailLeadId = ''; // Los diálogos usan el cierre nativo.
+  saved.ui.priceListId = ui.priceListId;
+  saved.lobbyTab = ui.view === 'lobby' ? lobbyState.tab : '';
+  return saved;
+}
+
+function crmHistoryRoute(saved) {
+  const u = saved.ui;
+  const cc = saved.chilecompra;
+  return JSON.stringify([
+    saved.view,
+    saved.view === 'settings' ? u.settingsSection : '',
+    saved.view === 'quotes' ? [u.quotesView, u.quotesView === 'lists' ? u.priceListId : ''] : '',
+    saved.view === 'dashboard' ? u.taskTab : '',
+    saved.view === 'pipeline' ? u.pipelineView : '',
+    saved.lobbyTab,
+    cc ? [cc.tab, cc.selectedCampaignId, cc.selectedId, cc.selectedId ? cc.detailTab : ''] : ''
+  ]);
+}
+
+function crmHistoryWrite(saved, { push = false, guard = false } = {}) {
+  const entry = { token: crmHistoryToken, snapshot: saved, guard };
+  try {
+    const next = { ...(history.state || {}), [CRM_HISTORY_KEY]: entry };
+    if (push) history.pushState(next, '');
+    else history.replaceState(next, '');
+    crmHistoryEntry = entry;
+    return true;
+  } catch (err) {
+    console.warn('No se pudo actualizar el historial del CRM', err);
+    return false;
+  }
+}
+
+function crmHistoryReady() {
+  if (session.status !== 'signed-in' || !session.user?.id ||
+      $('appShell')?.dataset.ready !== 'true') return false;
+  if (crmHistoryUser !== session.user.id || !crmHistoryEntry) {
+    crmHistoryUser = session.user.id;
+    crmHistoryToken = String(Date.now()) + '-' + Math.random().toString(36).slice(2);
+    crmHistoryGuard = false;
+    return crmHistoryWrite(crmHistorySnapshot());
+  }
+  return true;
+}
+
+function crmHistorySync(refresh = false) {
+  if (crmHistoryRestoring || navigationRestoreActive || !crmHistoryReady()) return;
+  const saved = crmHistorySnapshot();
+  const changed = crmHistoryRoute(saved) !== crmHistoryRoute(crmHistoryEntry.snapshot);
+  if (changed || refresh) crmHistoryWrite(saved, { push: changed });
+}
+
+function crmHistoryBeforeInteraction(ev) {
+  if (!ev.isTrusted || crmHistoryRestoring || !crmHistoryReady()) return;
+  if (!navigationRestoreActive) crmHistorySync(true);
+  // En modo instalado, proteger la pantalla inicial. Crear el punto de retorno
+  // durante una interacción real evita depender de entradas sin activación.
+  if (pwaInstalled && !crmHistoryGuard) {
+    const saved = crmHistorySnapshot();
+    if (crmHistoryWrite(saved, { guard: true })) {
+      crmHistoryGuard = crmHistoryWrite(saved, { push: true });
+      if (!crmHistoryGuard) crmHistoryWrite(saved);
+    }
+  }
+}
+
+function crmHistoryApply(saved) {
+  if (saved.userId !== session.user?.id || !canAccessView(saved.view)) {
+    saved = crmHistorySnapshot();
+    saved.view = firstAccessibleView();
+    saved.ui.settingsSection = 'home';
+  }
+  navigationInteractionVersion++;
+  navigationRestoreActive = false;
+  pendingSavedNavigation = null;
+  applySavedNavigation(saved);
+  if (saved.ui.priceListId !== undefined) ui.priceListId = saved.ui.priceListId;
+  if (saved.view === 'lobby' && saved.lobbyTab) lobbyState.tab = saved.lobbyTab;
+  if (saved.view === 'chilecompra' && saved.chilecompra) {
+    const cc = saved.chilecompra;
+    // Restaurar la ruta con datos ya cargados, sin repetir búsquedas asíncronas.
+    chilecompraState.tab = cc.tab;
+    chilecompraState.selectedCampaignId = cc.selectedCampaignId || '';
+    const row = [...chilecompraState.results, ...chilecompraState.opportunities]
+      .find(o => o.id === cc.selectedId);
+    chilecompraState.selectedId = row?.id || '';
+    chilecompraState.detailTab = cc.detailTab || 'resumen';
+    chilecompraState.detailLoading = false;
+    chilecompraState.detailError = '';
+  }
+  ensureAccessibleView();
+  render();
+  if (ui.view === 'audit' && isAdmin()) hydrateAudit();
+  const version = navigationInteractionVersion;
+  requestAnimationFrame(() => {
+    if (version !== navigationInteractionVersion) return;
+    const root = $('viewRoot');
+    const main = document.querySelector('.main');
+    if (root) root.scrollTop = saved.viewScroll || 0;
+    if (main) main.scrollTop = saved.mainScroll || 0;
+    window.scrollTo(0, saved.scrollY || 0);
+    saveNavigationLocation();
+  });
+}
+
+function bindCrmHistory() {
+  document.addEventListener('click', crmHistoryBeforeInteraction, { capture: true });
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' || ev.key === ' ') crmHistoryBeforeInteraction(ev);
+  }, { capture: true });
+  // ChileCompra y Lobby también cambian de sección sin llamar al render central.
+  document.addEventListener('click', () => queueMicrotask(() => crmHistorySync()));
+  document.addEventListener('change', () => queueMicrotask(() => crmHistorySync()));
+  window.addEventListener('popstate', ev => {
+    if (session.status !== 'signed-in' || !crmHistoryEntry) return;
+    const target = ev.state?.[CRM_HISTORY_KEY];
+    const current = crmHistoryEntry;
+    crmHistoryRestoring = true;
+    try {
+      const dialogs = Array.from(document.querySelectorAll('dialog[open]'));
+      const dialog = document.activeElement?.closest?.('dialog[open]') || dialogs.at(-1);
+      if (dialog) {
+        // Alternativa para navegadores que envían popstate antes del cierre nativo.
+        if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+        crmHistoryWrite(current.snapshot, { push: true });
+        return;
+      }
+      if (!target || target.token !== crmHistoryToken) {
+        if (pwaInstalled) crmHistoryWrite(current.snapshot, { push: true });
+        return;
+      }
+      crmHistoryEntry = target;
+      crmHistoryApply(target.snapshot);
+      if (target.guard && pwaInstalled) {
+        crmHistoryWrite(target.snapshot, { push: true });
+        toast('Ya estás en la primera pantalla del CRM.');
+      }
+    } finally {
+      crmHistoryRestoring = false;
+    }
+  });
+}
+
 /* ---------- Render ---------- */
 
 function render() {
@@ -446,12 +605,41 @@ function render() {
   if (ui.view === 'templates') bindTemplateAccordion();
   if (ui.view === 'chilecompra') mountChileCompraView();
   if (ui.view === 'lobby') mountLobbyView();
+  crmHistorySync();
 }
 
+// Evitar perder el borrador del resultado por sincronizaciones o actualizaciones de cotizaciones.
+const fichaTaskSaving = new Set();
 function refreshDetailIfOpen() {
-  if ($('detailDialog').open && detailLeadId) {
-    $('detailBody').innerHTML = renderLeadDetail(detailLeadId);
-    buildTaskTypeGroups($('detailBody'));
+  if (!$('detailDialog').open || !detailLeadId || fichaTaskSaving.has(detailLeadId)) return;
+  const body = $('detailBody');
+  const previous = body.querySelector('[data-task-flow="ficha"]');
+  const draft = previous && $('fichaResult') ? {
+    signature: previous.dataset.taskSignature,
+    result: $('fichaResult').value,
+    actualType: $('fichaActualType')?.value || '',
+    nextAction: $('fichaNextAction')?.value || '',
+    nextDate: $('fichaNextDate')?.value || '',
+    nextType: taskTypeValue('ficha'),
+    step: previous.querySelector('[data-flow-step="2"]')?.hidden === false ? 2 : 1,
+    focus: document.activeElement?.id || '',
+    selection: document.activeElement?.tagName === 'TEXTAREA' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null
+  } : null;
+  body.innerHTML = renderLeadDetail(detailLeadId);
+  buildTaskTypeGroups(body);
+  const current = body.querySelector('[data-task-flow="ficha"]');
+  if (draft && current?.dataset.taskSignature === draft.signature && $('fichaResult')) {
+    $('fichaResult').value = draft.result;
+    if ($('fichaActualType')) $('fichaActualType').value = draft.actualType;
+    $('fichaNextAction').value = draft.nextAction;
+    $('fichaNextDate').value = draft.nextDate;
+    setTaskType('ficha', draft.nextType);
+    setFichaTaskStep(draft.step);
+    if (['fichaResult','fichaActualType','fichaNextAction','fichaNextDate'].includes(draft.focus)) {
+      const field = $(draft.focus);
+      field?.focus({ preventScroll: true });
+      if (draft.selection && field?.tagName === 'TEXTAREA') field.setSelectionRange(...draft.selection);
+    }
   }
 }
 
@@ -474,7 +662,7 @@ function fillStaticSelects() {
   $('moduleChecks').innerHTML = MODULES.map(
     (v) => `<label><input type="checkbox" value="${escapeHtml(v)}"> ${escapeHtml(v)}</label>`
   ).join('');
-  $('quoteStatusField').innerHTML = QUOTE_STATUSES.map((s) => `<option value="${s.id}">${escapeHtml(s.label)}</option>`).join('');
+  $('quoteStatusField').innerHTML = QUOTE_STATUSES.filter(s=>s.id!=='aceptada').map((s) => `<option value="${s.id}">${escapeHtml(s.label)}</option>`).join('');
   const choose = '<option value="">— Seleccione —</option>';
   $('quotePaymentMethod').innerHTML = choose + PAYMENT_METHODS.map((m) => `<option value="${m.id}">${escapeHtml(m.label)}</option>`).join('');
   $('quotePaymentTerms').innerHTML = choose + PAYMENT_TERMS.map((t) => `<option value="${t.id}">${escapeHtml(t.label)}</option>`).join('');
@@ -521,7 +709,7 @@ function openLead(id) {
   const l = getLead(id) || {};
   if (id && !canEditLeadLocally(l)) return toast('Solo puedes editar oportunidades asignadas a ti.', 'error');
   const editing = Boolean(id);
-  $('leadDialogTitle').textContent = editing ? 'Editar datos de la empresa' : 'Nuevo lead';
+  $('leadDialogTitle').textContent = editing ? 'Editar datos de la empresa' : 'Nuevo prospecto';
   $('leadId').value = l.id || '';
   fillOwnerSelect(l.owner || session.profile?.name || '', l.ownerId || (!l.id ? session.user?.id || '' : ''));
   LEAD_FIELDS.forEach((k) => {
@@ -903,7 +1091,7 @@ async function submitComm(e) {
     if (!(await addActivityConfirmed({ leadId, contactId: contactKey, type: 'WhatsApp', date: localDateTimeInput(), owner: lead.owner || '', detail: `WhatsApp preparado con plantilla "${templateName}" para ${contact.name || contact.phone}.` }))) return;
     window.open(`https://wa.me/${digits}?text=${encodeURIComponent(body)}`, '_blank', 'noopener');
   } else {
-    if (!contact?.email) return toast('Ese contacto no tiene email.', 'error');
+    if (!contact?.email) return toast('Ese contacto no tiene correo electrónico.', 'error');
     if (!(await addActivityConfirmed({ leadId, contactId: contactKey, type: 'Correo', date: localDateTimeInput(), owner: lead.owner || '', detail: `Correo preparado con plantilla "${templateName}" para ${contact.name || contact.email}.` }))) return;
     openExternal(`mailto:${encodeURIComponent(contact.email)}?subject=${encodeURIComponent($('commSubject').value)}&body=${encodeURIComponent(body)}`);
   }
@@ -1221,7 +1409,7 @@ function openDetail(id) {
 
 function bindKanbanDrag() {
   let draggedId = null;
-  $$('.deal-card').forEach((card) => {
+  $$('.deal-card[draggable="true"]').forEach((card) => {
     card.addEventListener('dragstart', (ev) => {
       draggedId = card.dataset.id;
       ev.dataTransfer.effectAllowed = 'move';
@@ -1229,7 +1417,7 @@ function bindKanbanDrag() {
     });
     card.addEventListener('dragend', () => card.classList.remove('dragging'));
   });
-  $$('.kanban-list').forEach((list) => {
+  $$('.kanban-list[data-stage]').forEach((list) => {
     list.addEventListener('dragover', (ev) => {
       ev.preventDefault();
       list.classList.add('drop-target');
@@ -1321,6 +1509,7 @@ function onTemplateEdit(id, el) {
 
 let lastTemplateField = null;
 function insertVariable(id, variable) {
+  if (!canEditTemplate(state.templates.find(t => t.id === id))) return;
   const item = document.querySelector(`.template-item[data-id="${id}"]`);
   const field =
     lastTemplateField && item?.contains(lastTemplateField) ? lastTemplateField : item?.querySelector(`[data-template-body="${id}"]`);
@@ -1372,10 +1561,12 @@ async function installTemplatePackages(packageIds = []) {
   return { created, skipped };
 }
 
-function openTemplateCreate() {
+function openTemplateCreate(personal = false) {
   if (isReadOnly()) return toast('Tu perfil es de solo lectura.', 'error');
   const form = $('templateCreateForm');
   form.reset();
+  form.dataset.personal = personal || !isAdmin() ? 'true' : 'false';
+  form.querySelector('h2').textContent = form.dataset.personal === 'true' ? 'Nueva plantilla personal' : 'Nueva plantilla corporativa';
   $('templateCreateChannel').innerHTML = TEMPLATE_CHANNELS
     .map((channel) => `<option value="${channel.id}">${escapeHtml(channel.label)}</option>`)
     .join('');
@@ -1403,6 +1594,7 @@ async function submitTemplateCreate(ev) {
   try {
     const record = await addTemplate({
       name,
+      personal: $('templateCreateForm').dataset.personal === 'true' || !isAdmin(),
       channel: $('templateCreateChannel').value || starter?.channel || 'both',
       subject: starter?.subject || '',
       body: starter?.body || ''
@@ -1457,7 +1649,8 @@ function commercialV2Draft() {
   const rows = [...document.querySelectorAll('.v2-select:checked')].map(el => {
     const qty = Math.max(1, Math.floor(Number(el.closest('label').querySelector('.v2-qty')?.value || 1)));
     const unitPrice = Number(el.dataset.price || 0);
-    return { name: el.closest('label').querySelector('strong')?.textContent || '', description: getPriceListItem(el.dataset.id)?.description || '', qty, unitPrice, amount: qty * unitPrice, period: el.dataset.period };
+    const item = getPriceListItem(el.dataset.id);
+    return { name: el.closest('label').querySelector('strong')?.textContent || '', description: isInternalRepairService(item) ? clientServiceScope(item) : item?.description || '', qty, unitPrice, amount: qty * unitPrice, period: el.dataset.period };
   });
   return { company: $('v2Company')?.value.trim() || '', contact: $('v2Contact')?.value.trim() || '', currency: list?.currency || 'UF', rows, early: $('v2Mode')?.value === 'early' };
 }
@@ -1498,7 +1691,6 @@ let quotePreviewTimer = null;
 let quotePreviewSeq = 0;
 
 const DEFAULT_QUOTE_COMMERCIAL_INFO = [
-  'Soporte 24/7',
   'Implementación guiada por 1 mes',
   'Marketing conjunto incluido (opcional)'
 ];
@@ -1591,24 +1783,25 @@ function fillQuoteLeadFields(lead, withContact, client = {}) {
 function fillQuoteServiceOptions() {
   const b = ui.quoteBuilder;
   const list = getPriceList(b.priceListId);
-  const items = itemsOfPriceList(b.priceListId).filter((it) => it.active);
-  const groups = new Map();
-  items.forEach((it) => groups.set(it.category || 'Sin categoría', [...(groups.get(it.category || 'Sin categoría') || []), it]));
-  $('quoteAddService').innerHTML = items.length
-    ? [...groups]
-        .map(
-          ([cat, rows]) =>
-            `<optgroup label="${escapeHtml(cat)}">${rows
-              .map((it) => `<option value="${it.id}">${escapeHtml(it.name)} · ${fmtCurrency(it.price, list?.currency)} ${it.periodicity === 'unico' ? 'único' : 'mensual'}</option>`)
-              .join('')}</optgroup>`
-        )
-        .join('')
-    : '<option value="">La lista no tiene servicios activos</option>';
-  $('quoteOptionalService').innerHTML = $('quoteAddService').innerHTML;
-  // Selector enriquecido: permite ver cada plan y sus límites dentro del
-  // desplegable (no después de elegirlo ni fuera de la lista).
-  enhanceQuoteProductSelect($('quoteAddService'), items, list?.currency);
-  enhanceQuoteProductSelect($('quoteOptionalService'), items, list?.currency);
+  const items = itemsOfPriceList(b.priceListId).filter(it => it.active);
+  const lines = $('quoteLinesRoot');
+  let host = $('quoteCatalogRoot');
+  if (!host) {
+    const catalog = document.createElement('section');
+    catalog.className = 'quote-section quote-catalog-section';
+    catalog.innerHTML = '<h4>Catálogo de servicios</h4><p class="muted quote-hint">Agrega una unidad con +. Los opcionales se muestran en la propuesta, pero no se suman al contrato.</p><div id="quoteCatalogRoot"></div>';
+    lines.closest('section').insertAdjacentElement('beforebegin', catalog);
+    host = $('quoteCatalogRoot');
+  }
+  // Conservar los controles anteriores como compatibilidad, sin mostrarlos.
+  for (const id of ['quoteAddService','quoteOptionalService']) {
+    const select = $(id);
+    if (!select) continue;
+    select.innerHTML = items.map(it => `<option value="${escapeHtml(it.id)}">${escapeHtml(it.name)}</option>`).join('');
+    const row = select.closest('.quote-add-row');
+    if (row) { row.hidden = true; row.style.display = 'none'; }
+  }
+  mountQuoteCatalog(host, items, list?.currency || 'UF').update(b);
 }
 
 /** Mismo formato que quoteDocFromSaved, armado desde el borrador y su último cálculo. */
@@ -1621,6 +1814,7 @@ function builderDoc() {
     return {
       code: ci.code,
       name: ci.name,
+      category: getPriceListItem(ci.price_list_item_id)?.category || '',
       description: getPriceListItem(ci.price_list_item_id)?.description || '',
       periodicity: ci.periodicity,
       quantity: ci.quantity,
@@ -1662,6 +1856,7 @@ function renderQuoteSummary() {
   const b = ui.quoteBuilder;
   $('quoteLinesRoot').innerHTML = quoteLinesHtml(b);
   $('quoteOptionalLinesRoot').innerHTML = quoteOptionalLinesHtml(b);
+  $('quoteCatalogRoot')?._quoteCatalog?.update(b);
   if (b.calcError) {
     $('quoteSummaryRoot').innerHTML = `<p class="import-error">${escapeHtml(b.calcError)}</p>`;
     return;
@@ -1883,7 +2078,7 @@ function openQuoteBuilder(leadId = '', baseId = '', { alternative = false } = {}
     quoteDate: todayISO(),
     validUntil: addDaysISO(todayISO(), 7),
     contractMonths: base?.contractMonths || 12,
-    status: asAlternative ? 'borrador' : (base?.status || 'borrador'),
+    status: asAlternative || base?.status === 'aceptada' ? 'borrador' : (base?.status || 'borrador'),
     paymentMethod: base?.paymentMethod || '',
     paymentTerms: base?.paymentTerms || '',
     notes: previousEarly.notes,
@@ -1978,6 +2173,7 @@ function handleQuoteFormChange(ev) {
   const b = ui.quoteBuilder;
   const el = ev.target;
   if (!b || !el) return;
+  if (el.closest?.('#quoteCatalogRoot')) return;
   if (el.dataset.quoteOptionalQty !== undefined) {
     if (ev.type !== 'change') return;
     const index = Number(el.dataset.quoteOptionalQty);
@@ -1992,6 +2188,7 @@ function handleQuoteFormChange(ev) {
     if (!it) return;
     it.quantity = Math.max(1, Math.round(Number(el.value) || 1));
     el.value = it.quantity;
+    $('quoteCatalogRoot')?._quoteCatalog?.update(b);
     return scheduleQuotePreview();
   }
   switch (el.id) {
@@ -2077,11 +2274,10 @@ function handleQuoteFormChange(ev) {
   }
 }
 
-function addQuoteLine() {
+function addQuoteLine(itemId = $('quoteAddService').value, qty = Math.max(1, Math.round(Number($('quoteAddQty').value) || 1))) {
   const b = ui.quoteBuilder;
-  const itemId = $('quoteAddService').value;
-  const qty = Math.max(1, Math.round(Number($('quoteAddQty').value) || 1));
-  if (!itemId) return toast('Elige un servicio.', 'error');
+  const product = getPriceListItem(itemId);
+  if (!b || !product || !product.active || product.priceListId !== b.priceListId) return toast('Elige un servicio activo de la lista.', 'error');
   const existing = b.items.find((it) => it.priceListItemId === itemId);
   if (existing) existing.quantity += qty;
   else b.items.push({ ref: quoteRef(), priceListItemId: itemId, quantity: qty });
@@ -2091,15 +2287,13 @@ function addQuoteLine() {
   scheduleQuotePreview();
 }
 
-function addQuoteOptional() {
+function addQuoteOptional(id = $('quoteOptionalService').value, quantity = Math.max(1, Math.round(Number($('quoteOptionalQty').value) || 1))) {
   const b = ui.quoteBuilder;
   if (!b) return;
-  const id = $('quoteOptionalService').value;
   const product = getPriceListItem(id);
   if (!product || product.priceListId !== b.priceListId || !product.active) {
     return toast('Selecciona un complemento activo de la lista.', 'error');
   }
-  const quantity = Math.max(1, Math.round(Number($('quoteOptionalQty').value) || 1));
   const existing = b.optionalItems.find((it) => it.priceListItemId === id);
   if (existing) existing.quantity += quantity;
   else b.optionalItems.push({
@@ -2276,45 +2470,115 @@ async function downloadQuotePdf(doc) {
   const html2pdf = await ensureHtml2Pdf();
   const holder = document.createElement('div');
   holder.className = 'quote-pdf-holder';
+  // A4: 210 x 297 mm menos 12 mm en cada borde. Mantener idéntico ancho
+  // al medir y capturar para que ninguna fila cambie de altura.
+  holder.style.width = '186mm';
   holder.innerHTML = quoteDocHtml(doc);
-  // html2pdf clona solo el nodo seleccionado; la clase del contenedor
-  // .quote-pdf-holder no se conserva en esa copia. La clase propia sí.
-  holder.firstElementChild.classList.add('qd-for-print');
+  const source = holder.firstElementChild;
+  source.classList.add('qd-for-print');
   document.body.appendChild(holder);
-  const safe = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '');
+  const safe = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '');
   const filename = `${safe(doc.number) || 'cotizacion'}${doc.version > 1 ? `-v${doc.version}` : ''}-${safe(doc.client?.company)}.pdf`;
   try {
-    const worker = html2pdf()
-      .set({
-        // Márgenes idénticos en todas las hojas: A4 vertical, 12 mm.
+    if (document.fonts?.ready) await document.fonts.ready;
+    await Promise.all([...source.querySelectorAll('img')].map(img => img.decode?.().catch(() => {}) || Promise.resolve()));
+    const pageHost = document.createElement('div');
+    holder.append(pageHost);
+    const pages = composeQuotePages(source, pageHost, { maxHeight: Math.floor(273 * 96 / 25.4) - 18 });
+    if (!pages.length) throw new Error('La cotización no contiene páginas.');
+    source.remove();
+    let pdf = null;
+    for (const page of pages) {
+      // Una captura por hoja, sin cortes automáticos ni canvas gigante.
+      const worker = html2pdf().set({
         margin: [12, 12, 12, 12],
         filename,
-        image: { type: 'jpeg', quality: 0.96 },
-        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+        image: { type: 'jpeg', quality: 0.97 },
+        // Mantener el viewport real también en el clon de html2canvas.
+        // Cambiar a 1200 px en Android desplazaba el contenedor centrado.
+        html2canvas: {
+          scale: 2, useCORS: true, backgroundColor: '#ffffff',
+          windowWidth: window.innerWidth, windowHeight: window.innerHeight,
+          scrollX: 0, scrollY: 0
+        },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        pagebreak: {
-          mode: ['css', 'legacy'],
-          // No forzar una página nueva para la proyección: debe ocupar el
-          // espacio disponible bajo los complementos opcionales. html2pdf
-          // mueve los bloques enteros solamente cuando no caben.
-          avoid: ['.qd-financial-group', '.qd-economic-summary', '.qd-included-benefits', '.qd-plan-card', 'tr', '.qd-totals', '.qd-contract', '.qd-head', '.qd-optional-page-group']
+        pagebreak: { mode: [] }
+      }).from(page);
+      let overlay = null;
+      try {
+        // html2pdf crea un contenedor absoluto con left/right:0 y margin:auto.
+        // Anclarlo al origen, sin centrarlo respecto del viewport móvil.
+        await worker.toContainer();
+        overlay = await worker.get('overlay');
+        const capture = await worker.get('container');
+        if (!capture || !overlay) throw new Error('No se pudo preparar la hoja para captura.');
+        const paperWidth = 186 * 96 / 25.4;
+        Object.assign(overlay.style, {
+          position: 'fixed', left: '0', top: '0', right: 'auto', bottom: 'auto',
+          width: Math.ceil(paperWidth) + 'px', height: '100vh', margin: '0',
+          padding: '0', border: '0', overflow: 'visible', pointerEvents: 'none'
+        });
+        Object.assign(capture.style, {
+          position: 'absolute', left: '0', top: '0', right: 'auto', bottom: 'auto',
+          margin: '0', padding: '0', border: '0', width: paperWidth + 'px',
+          minWidth: paperWidth + 'px', maxWidth: paperWidth + 'px',
+          height: 'auto', boxSizing: 'border-box', overflow: 'visible', transform: 'none'
+        });
+        const paper = capture.querySelector('.qd-page');
+        if (!paper) throw new Error('No se encontró el contenido de la hoja.');
+        // Validar geometría en el documento real y en la copia del render.
+        // La comprobación evita guardar un PDF desplazado o con columnas ocultas.
+        const checkGeometry = (element) => {
+          const box = element.getBoundingClientRect();
+          const content = element.querySelector('.qd-page');
+          const bounds = content?.getBoundingClientRect();
+          if (!bounds || Math.abs(box.left) > 1 || Math.abs(bounds.left - box.left) > 1 ||
+              Math.abs(box.width - paperWidth) > 1 || Math.abs(bounds.width - box.width) > 1 ||
+              content.scrollWidth > Math.ceil(box.width) + 1) {
+            throw new Error('La hoja de cotización no está alineada al ancho A4.');
+          }
+          for (const cell of content.querySelectorAll('.qd-table th, .qd-table td, .qd-head > div')) {
+            const rect = cell.getBoundingClientRect();
+            if (rect.left < box.left - 1 || rect.right > box.right + 1 ||
+                cell.scrollWidth > cell.clientWidth + 2) {
+              throw new Error('El contenido de la cotización excede el ancho de la hoja.');
+            }
+          }
+          if (box.height > 273 * 96 / 25.4 - 2) throw new Error('Una hoja excede la altura imprimible.');
+          return box;
+        };
+        const bounds = checkGeometry(capture);
+        // Fijar dimensiones de captura y repetir la verificación en el clon.
+        const canvasOptions = {
+          scale: 2, useCORS: true, backgroundColor: '#ffffff',
+          windowWidth: window.innerWidth, windowHeight: window.innerHeight,
+          scrollX: 0, scrollY: 0, x: 0, y: 0,
+          width: Math.ceil(bounds.width), height: Math.ceil(bounds.height),
+          onclone: cloned => {
+            const clone = cloned.querySelector('.html2pdf__container');
+            if (!clone) throw new Error('No se encontró la hoja clonada.');
+            checkGeometry(clone);
+          }
+        };
+        await worker.set({html2canvas: canvasOptions}).toCanvas();
+        const canvas = await worker.get('canvas');
+        if (!canvas?.width || !canvas?.height) throw new Error('No se pudo capturar una hoja de la cotización.');
+        const height = 186 * canvas.height / canvas.width;
+        if (height > 273) throw new Error('Una hoja excede el área imprimible. No se guardará un PDF cortado.');
+        if (!pdf) {
+          await worker.toPdf();
+          pdf = await worker.get('pdf');
+          if (pdf.getNumberOfPages() !== 1) throw new Error('No se pudo preparar la primera hoja completa.');
+        } else {
+          pdf.addPage('a4', 'portrait');
+          pdf.addImage(canvas.toDataURL('image/jpeg', 0.97), 'JPEG', 12, 12, 186, height);
         }
-      })
-      .from(holder.firstElementChild);
-
-    // html2pdf aplica los saltos a la copia durante toContainer(). Ajustar
-    // las cinco etapas DESPUÉS de esos saltos y ANTES de rasterizar; así
-    // nunca recorta "Salida a producción" por un avoid anidado.
-    await worker.toContainer();
-    const pageSize = await worker.get('pageSize');
-    const container = await worker.get('container');
-    placeQuoteRoadmap(container, pageSize.inner.px.height, { marginPx: 55 });
-
-    // Comprobar el lienzo final antes de guardar (incluidas hojas vacías).
-    await worker.toPdf();
-    const pdf = await worker.get('pdf');
-    const canvas = await worker.get('canvas');
-    trimTrailingEmptyQuotePages(pdf, canvas, { top: 12, right: 12, bottom: 12, left: 12 });
+      } finally {
+        overlay?.remove();
+        page.remove();
+      }
+    }
+    if (pdf.getNumberOfPages() !== pages.length) throw new Error('La paginación no coincide con la cotización.');
     addQuotePdfFooters(pdf, doc);
     await pdf.save(filename);
   } finally {
@@ -2322,6 +2586,50 @@ async function downloadQuotePdf(doc) {
   }
 }
 
+const ACCEPTANCE_METHODS = {email:'Correo electrónico',whatsapp:'WhatsApp',verbal:'Confirmación verbal',oc:'Orden de compra del cliente',signed:'Cotización firmada'};
+function canRegisterAcceptance(q) {
+  return Boolean(q?.isCurrent && !isReadOnly() && (isAdmin() || q.ownerId===session.user?.id) && (!q.leadId || canEditLeadLocally(q.leadId)) && !(q.status==='aceptada' && q.acceptedDate));
+}
+function openQuoteAcceptance(id) {
+  const q=getQuote(id);
+  if (!canRegisterAcceptance(q)) return toast('No puedes registrar la aceptación de esta versión.', 'error');
+  let dialog=$('quoteAcceptanceDialog');
+  if (!dialog) {
+    dialog=document.createElement('dialog');
+    dialog.id='quoteAcceptanceDialog'; dialog.className='modal'; dialog.dataset.keepOpen='true';
+    dialog.innerHTML=`<form id="quoteAcceptanceForm" class="modal-card">
+      <div class="modal-head"><div><h2>Registrar aceptación</h2><p id="quoteAcceptanceSubtitle"></p></div></div>
+      <div class="form-grid">
+        <label class="span-2">Fecha de aceptación<input id="quoteAcceptanceDate" type="date" required /></label>
+        <label class="span-2">Medio de aceptación<select id="quoteAcceptanceMethod" required><option value="">Seleccionar</option>${Object.entries(ACCEPTANCE_METHODS).map(([value,label])=>`<option value="${value}">${escapeHtml(label)}</option>`).join('')}</select></label>
+        <label class="span-2">Observaciones (opcional)<textarea id="quoteAcceptanceNotes" rows="3" maxlength="4000" placeholder="Quién aceptó y condiciones acordadas"></textarea></label>
+      </div><p class="muted">Se conserva la versión de la cotización. La oportunidad no pasa automáticamente a Ganado.</p>
+      <div class="modal-actions"><button type="button" class="ghost-btn" id="quoteAcceptanceCancel">Cancelar</button><button type="submit" class="primary-btn" id="quoteAcceptanceSubmit">Confirmar aceptación</button></div></form>`;
+    document.body.append(dialog);
+    $('quoteAcceptanceCancel').addEventListener('click',()=>{if ($('quoteAcceptanceForm').dataset.submitting!=='1') dialog.close();});
+    dialog.addEventListener('cancel',ev=>{if ($('quoteAcceptanceForm').dataset.submitting==='1') ev.preventDefault();});
+    bindSubmitOnce('quoteAcceptanceForm',submitQuoteAcceptance);
+  }
+  dialog.dataset.quoteId=id;
+  $('quoteAcceptanceSubtitle').textContent=(q.number || 'Cotización')+' · v'+q.version+' · '+(getLead(q.leadId)?.company || q.client?.company || '');
+  $('quoteAcceptanceDate').max=todayISO(); $('quoteAcceptanceDate').value=todayISO();
+  $('quoteAcceptanceMethod').value=''; $('quoteAcceptanceNotes').value='';
+  if (!dialog.open) dialog.showModal();
+}
+async function submitQuoteAcceptance(ev) {
+  ev.preventDefault();
+  const dialog=$('quoteAcceptanceDialog'), id=dialog.dataset.quoteId, q=getQuote(id);
+  if (!canRegisterAcceptance(q)) return toast('No puedes registrar la aceptación de esta versión.', 'error');
+  const date=$('quoteAcceptanceDate').value, method=$('quoteAcceptanceMethod').value, notes=$('quoteAcceptanceNotes').value.trim();
+  if (!date || date>todayISO() || !ACCEPTANCE_METHODS[method]) return toast('Selecciona una fecha válida y el medio de aceptación.', 'error');
+  const result=await registerQuoteAcceptance(id,date,method,notes);
+  if (!result) return;
+  dialog.close();
+  await hydrate();
+  render();
+  if ($('quoteViewDialog').open) openQuoteView(id);
+  toast(result.already_registered?'La aceptación ya estaba registrada.':result.task_created?'Aceptación registrada. Tarea de formalización creada.':'Aceptación registrada. Se conservan las tareas existentes.');
+}
 function openQuoteView(id) {
   const q = getQuote(id);
   if (!q) return;
@@ -2361,6 +2669,10 @@ function openQuoteView(id) {
   altBtn.dataset.id = versions.find((v) => v.isCurrent)?.id || q.id;
   altBtn.textContent = quoteFamilyOf(q).length > 1 ? 'Crear otra alternativa' : 'Crear alternativa';
   altBtn.hidden = isReadOnly();
+  let acceptBtn=$('quoteViewAcceptanceBtn');
+  if (!acceptBtn) { acceptBtn=document.createElement('button'); acceptBtn.id='quoteViewAcceptanceBtn'; acceptBtn.type='button'; acceptBtn.className='primary-btn'; acceptBtn.dataset.action='accept-quote'; acceptBtn.textContent='Registrar aceptación'; $('quoteViewSendBtn').insertAdjacentElement('afterend',acceptBtn); }
+  acceptBtn.dataset.id=q.id; acceptBtn.hidden=!canRegisterAcceptance(q);
+  if(q.acceptedDate) $('quoteViewSubtitle').textContent += ' · Aceptada '+fmtDate(q.acceptedDate)+' · '+(ACCEPTANCE_METHODS[q.acceptanceMethod]||'');
   $('quoteViewSendBtn').dataset.id = q.id;
   $('quoteViewPdfBtn').dataset.id = q.id;
   // Botón disponible también para PWA con HTML previamente almacenado.
@@ -2848,15 +3160,112 @@ async function submitAuth(e) {
   }
 }
 
-async function forgotPassword() {
-  const email = $('authEmail').value.trim();
-  if (!email) return toast('Escribe tu correo primero.', 'error');
-  try {
-    await resetPassword(email);
-    toast('Te enviamos un correo para restablecer tu contraseña.');
-  } catch (err) {
-    toast(err.message || 'No se pudo enviar el correo.', 'error');
+function bindPasswordRecovery() {
+  const trigger = $('authForgot');
+  if (!trigger || $('forgotPasswordDialog')) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'forgotPasswordDialog';
+  dialog.className = 'modal';
+  dialog.dataset.keepOpen = 'true';
+  dialog.setAttribute('aria-labelledby', 'forgotPasswordTitle');
+  dialog.innerHTML = `
+    <form id="forgotPasswordForm" class="modal-card narrow" novalidate>
+      <div class="modal-head"><div>
+        <h2 id="forgotPasswordTitle">Recuperar contraseña</h2>
+        <p>Ingresa el correo de tu cuenta del CRM. Te enviaremos un enlace para crear una nueva contraseña.</p>
+      </div></div>
+      <div class="form-grid">
+        <label class="span-2">Correo electrónico
+          <input id="forgotPasswordEmail" type="email" autocomplete="email" required />
+        </label>
+        <p id="forgotPasswordError" class="auth-error span-2" role="alert" hidden></p>
+        <p id="forgotPasswordStatus" class="muted span-2" role="status" aria-live="polite" hidden></p>
+      </div>
+      <div class="modal-actions">
+        <button id="forgotPasswordBack" type="button" class="secondary-btn">Volver</button>
+        <button id="forgotPasswordSend" type="submit" class="primary-btn">Enviar enlace</button>
+      </div>
+    </form>`;
+  document.body.append(dialog);
+  const form = $('forgotPasswordForm');
+  const email = $('forgotPasswordEmail');
+  const errorBox = $('forgotPasswordError');
+  const status = $('forgotPasswordStatus');
+  const send = $('forgotPasswordSend');
+  const back = $('forgotPasswordBack');
+  let busy = false;
+  let completed = false;
+  function clearMessages() {
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    status.hidden = true;
+    status.textContent = '';
   }
+  function showError(message) {
+    status.hidden = true;
+    errorBox.textContent = message;
+    errorBox.hidden = false;
+  }
+  trigger.addEventListener('click', () => {
+    if (dialog.open) return;
+    completed = false;
+    clearMessages();
+    email.value = $('authEmail').value.trim();
+    email.disabled = false;
+    send.disabled = false;
+    send.hidden = false;
+    send.textContent = 'Enviar enlace';
+    back.textContent = 'Volver';
+    dialog.showModal();
+    email.focus();
+  });
+  back.addEventListener('click', () => { if (!busy) dialog.close(); });
+  dialog.addEventListener('cancel', ev => { if (busy) ev.preventDefault(); });
+  dialog.addEventListener('close', () => trigger.focus());
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (busy || completed) return;
+    clearMessages();
+    email.value = email.value.trim();
+    if (!email.validity.valid) {
+      showError('Ingresa un correo electrónico válido.');
+      email.focus();
+      return;
+    }
+    busy = true;
+    send.disabled = true;
+    back.disabled = true;
+    email.disabled = true;
+    send.textContent = 'Enviando…';
+    status.textContent = 'Procesando solicitud de recuperación…';
+    status.hidden = false;
+    try {
+      await resetPassword(email.value);
+      completed = true;
+      $('authEmail').value = email.value;
+      status.textContent = 'Solicitud recibida. Si el correo está asociado a una cuenta, recibirás un enlace para restablecer tu contraseña. Revisa también correo no deseado.';
+      send.hidden = true;
+      back.textContent = 'Volver al inicio de sesión';
+      back.focus();
+    } catch (err) {
+      const code = String(err?.code || '');
+      const message = String(err?.message || '');
+      if (err?.status === 429 || /rate.limit|over_email_send_rate_limit|security purposes|too many requests/i.test(code + ' ' + message)) {
+        showError('Se alcanzó el límite de envíos. Espera unos minutos antes de volver a solicitar un enlace.');
+      } else if (/redirect|redirect_to/i.test(code + ' ' + message)) {
+        showError('No se pudo generar el enlace de recuperación. Contacta al administrador del CRM.');
+      } else {
+        showError('No se pudo procesar la solicitud. Verifica tu conexión e inténtalo nuevamente. Si el problema continúa, contacta al administrador.');
+      }
+    } finally {
+      busy = false;
+      back.disabled = false;
+      email.disabled = completed;
+      send.disabled = completed;
+      send.textContent = 'Enviar enlace';
+      if (completed) back.focus();
+    }
+  });
 }
 
 async function submitAccessPassword(ev) {
@@ -2902,8 +3311,7 @@ function setFichaTaskStep(step) {
 }
 
 function continueFichaTask() {
-  const result = $('fichaResult')?.value.trim() || '';
-  if (!result) return toast('Cuenta cómo resultó la gestión.', 'error');
+  if (fichaTaskSaving.has(detailLeadId)) return;
   setFichaTaskStep(2);
   setTimeout(() => $('fichaNextAction')?.focus(), 60);
 }
@@ -2911,27 +3319,45 @@ function continueFichaTask() {
 async function finishFichaTask(id, { withoutNext = false } = {}) {
   if (isReadOnly()) return toast('Tu perfil es de solo lectura.', 'error');
   if (!canEditLeadLocally(id)) return toast('Solo puedes cerrar gestiones de oportunidades asignadas a ti.', 'error');
-  const result = $('fichaResult')?.value.trim() || '';
-  if (!result) return toast('Cuenta cómo resultó la gestión.', 'error');
+  if (fichaTaskSaving.has(id)) return;
+  const task = taskOf(getLead(id));
+  const flow = document.querySelector('[data-task-flow="ficha"]');
+  if (!task || detailLeadId !== id || !flow || flow.dataset.taskSignature !== JSON.stringify([id, task.type, task.note, task.date])) {
+    refreshDetailIfOpen();
+    return toast('La tarea pendiente cambió. Revisa la ficha actualizada.', 'error');
+  }
 
+  const result = $('fichaResult')?.value.trim() || 'Gestión marcada como realizada.';
+  const actualType = $('fichaActualType')?.value || task.type || 'Actividad';
   const nextType = withoutNext ? '' : taskTypeValue('ficha');
   const nextAction = withoutNext ? '' : ($('fichaNextAction')?.value.trim() || '');
   const nextDate = withoutNext ? '' : ($('fichaNextDate')?.value || '');
 
-  if (!withoutNext && !nextType && !nextAction) return toast('Define la siguiente acción o usa “Cerrar sin próxima acción”.', 'error');
+  if (!withoutNext && !nextType && !nextAction) return toast('Define la siguiente acción o selecciona “Solo marcar como realizada”.', 'error');
   if (!withoutNext && !nextDate) return toast('Elige la fecha de la siguiente acción.', 'error');
 
-  const task = taskOf(getLead(id));
-  const closed = await completeTaskAtomic(id, {
-    type: task?.type || 'Actividad',
-    date: localDateTimeInput(),
-    result,
-    nextType,
-    nextAction,
-    nextDate
-  });
+  fichaTaskSaving.add(id);
+  const controls = [...flow.querySelectorAll('button, textarea, input, select')].filter(el => !el.disabled);
+  controls.forEach(el => { el.disabled = true; });
+  flow.setAttribute('aria-busy', 'true');
+  let closed;
+  try {
+    closed = await completeTaskAtomic(id, {
+      type: actualType,
+      date: localDateTimeInput(),
+      result,
+      nextType,
+      nextAction,
+      nextDate
+    });
+  } finally {
+    fichaTaskSaving.delete(id);
+    controls.forEach(el => { el.disabled = false; });
+    flow.removeAttribute('aria-busy');
+  }
   if (!closed) return;
-  toast(withoutNext ? 'Gestión cerrada sin próxima acción.' : 'Gestión cerrada y siguiente acción agendada.');
+  refreshDetailIfOpen();
+  toast(withoutNext ? 'Tarea realizada. Registrada en Actividad.' : 'Tarea realizada y siguiente acción agendada.');
 }
 
 function teamRedirectTo() {
@@ -3122,6 +3548,14 @@ const ACTIONS = {
     editActivity(id);
   },
   'move-stage': (id) => openStage(id),
+  'pipeline-owner': async (id) => {
+    ui.pipelineFilters.owner = id;
+    ui.pipelineFilters.query = '';
+    ui.pipelineFilters.stage = '';
+    render();
+    saveNavigationLocation();
+    if (!isAdmin() && id !== session.user?.id) await hydrate();
+  },
   'pipeline-view-kanban': () => {
     ui.pipelineView = 'kanban';
     render();
@@ -3130,7 +3564,10 @@ const ACTIONS = {
     ui.pipelineView = 'list';
     render();
   },
-  'export-pipeline-csv': () => exportPipelineCsv(),
+  'export-pipeline-csv': () => {
+    if (!isAdmin() && ui.pipelineFilters.owner !== session.user?.id) return toast('El embudo compartido es solo de consulta.', 'error');
+    exportPipelineCsv();
+  },
   'tasks-tab': (id, btn) => {
     ui.taskTab = btn.dataset.tab;
     render();
@@ -3152,8 +3589,9 @@ const ACTIONS = {
   },
   'open-manage': () => openManage(),
   'open-chilecompra': async (id, btn) => {
-    ui.view = 'chilecompra';
+    if (!canAccessView('chilecompra')) return toast('Este módulo no está habilitado para tu perfil.', 'error');
     const mod = await import('./chilecompra.js');
+    ui.view = 'chilecompra';
     const { chilecompraState } = mod;
     const query = String(btn?.dataset.query || '').trim();
     chilecompraState.query = query;
@@ -3209,10 +3647,17 @@ const ACTIONS = {
       toast('Oportunidad eliminada.');
     }
   },
-  'new-template': () => openTemplateCreate(),
+  'new-template': (_id, btn) => openTemplateCreate(btn?.dataset.personal === 'true'),
+  'duplicate-personal-template': async (id) => {
+    if (isReadOnly()) return;
+    const t = state.templates.find(x => x.id === id);
+    if (!t || t.ownerId) return;
+    const record = await addTemplate({ name: t.name + ' (personal)', channel: t.channel, subject: t.subject, body: t.body, personal: true });
+    if (record) { ui.templateOpen = record.id; render(); toast('Plantilla personal creada.'); }
+  },
   'template-packages': () => openTemplatePackDialog(),
   'save-template': async (id) => {
-    if (isReadOnly()) return toast('Tu perfil es de solo lectura.', 'error');
+    if (!canEditTemplate(state.templates.find(t => t.id === id))) return toast('Esta plantilla es de solo lectura.', 'error');
     const draft = templateDraft(id);
     if (!draft) return;
     if (!draft.name.trim()) return toast('El nombre de la plantilla es obligatorio.', 'error');
@@ -3225,9 +3670,8 @@ const ACTIONS = {
     if (saved) toast('Plantilla guardada.');
   },
   'delete-template': async (id) => {
-    if (isReadOnly()) return toast('Tu perfil es de solo lectura.', 'error');
+    if (!canEditTemplate(state.templates.find(t => t.id === id))) return toast('Esta plantilla es de solo lectura.', 'error');
     if (!confirm('¿Eliminar esta plantilla?')) return;
-    if (state.templates.length <= 1) return toast('Debe quedar al menos una plantilla.', 'error');
     if (await deleteTemplate(id)) toast('Plantilla eliminada.');
   },
   'insert-var': (id, btn) => insertVariable(id, btn.dataset.var),
@@ -3435,6 +3879,7 @@ const ACTIONS = {
     openQuoteBuilder(q.leadId, quoteId);
   },
   'view-quote': (id) => openQuoteView(id),
+  'accept-quote': (id) => openQuoteAcceptance(id),
   'quote-family': (id) => openQuoteView(id),
   'new-quote-alternative': (id, btn) => {
     const q = getQuote(id || btn?.dataset.id);
@@ -3455,6 +3900,8 @@ const ACTIONS = {
   },
   'add-quote-line': () => addQuoteLine(),
   'add-quote-optional': () => addQuoteOptional(),
+  'quote-catalog-add': (id) => addQuoteLine(id, 1),
+  'quote-catalog-optional': (id) => addQuoteOptional(id, 1),
   'remove-quote-optional': (index) => {
     if (!ui.quoteBuilder) return;
     ui.quoteBuilder.optionalItems.splice(Number(index), 1);
@@ -4288,7 +4735,11 @@ function exportPipelineCsv() {
   const cols = ['company', 'contact', 'email', 'phone', 'stage', 'value', 'probability', 'owner', 'nextAction', 'nextDate'];
   const rows = filterPipeline(ui.pipelineFilters);
   if (!rows.length) return toast('No hay filas para exportar con estos filtros.', 'error');
-  downloadCsv(`crm-personal-embudo-${todayISO()}.csv`, cols, rows);
+  const selected = ui.pipelineFilters.owner;
+  const label = selected === '__all__' ? 'consolidado' : selected === '__unassigned__' ? 'sin-asignar' :
+    state.team.find(t => t.id === selected)?.name || rows[0]?.owner || 'mi-embudo';
+  const slug = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+  downloadCsv(`crm-personal-embudo-${slug || 'ejecutivo'}-${todayISO()}.csv`, cols, rows);
 }
 
 function importJson(ev) {
@@ -4555,7 +5006,6 @@ function bindEvents() {
     authMode = authMode === 'signup' ? 'signin' : 'signup';
     renderAuthMode();
   });
-  $('authForgot').addEventListener('click', forgotPassword);
   bindSubmitOnce('accessPasswordForm', submitAccessPassword);
 
   document.addEventListener('click', handleClick);
@@ -4591,11 +5041,14 @@ function showStartupScreen(message, { retry = false } = {}) {
 
 function markCrmReady() {
   $('appShell').dataset.ready = 'true';
+  crmHistoryReady();
   document.dispatchEvent(new CustomEvent('crm-personal:app-ready'));
 }
 
 async function start() {
+  initSpanishDates();
   document.title = String(CFG.appName || 'CRM');
+  bindPasswordRecovery();
   initPwa();
   fillStaticSelects();
   buildTaskTypeGroups();
@@ -4603,6 +5056,7 @@ async function start() {
   initTutorialRuntime();
   bindEvents();
   bindNavigationMemory();
+  bindCrmHistory();
   renderAuthMode();
 
   onChange(() => {
@@ -4637,6 +5091,7 @@ async function start() {
       const nextUserId = s.user?.id || '';
       const userChanged = activeDataUserId !== nextUserId;
       if (userChanged) {
+        ui.pipelineFilters = { query: '', stage: '', owner: '' };
         pendingSavedNavigation = readNavigationLocation(nextUserId);
         navigationRestoreActive = Boolean(pendingSavedNavigation);
       }
@@ -4646,6 +5101,7 @@ async function start() {
       $('authScreen').hidden = true;
       $('appShell').hidden = false;
       if (userChanged) showStartupScreen('Cargando datos comerciales y módulos…');
+      if (s.recovery && !$('accessPasswordDialog').open) $('accessPasswordDialog').showModal();
       if (userChanged) {
         try {
           stopRealtime();
@@ -4762,6 +5218,8 @@ async function start() {
       navigationRestoreActive = false;
       pendingSavedNavigation = null;
       activeDataUserId = '';
+      crmHistoryEntry = null;
+      crmHistoryUser = '';
       stopRealtime();
       quotesStopRealtime();
       hyperFocusStopRealtime();
@@ -4781,6 +5239,8 @@ async function start() {
       navigationRestoreActive = false;
       pendingSavedNavigation = null;
       activeDataUserId = '';
+      crmHistoryEntry = null;
+      crmHistoryUser = '';
       stopRealtime();
       quotesStopRealtime();
       hyperFocusStopRealtime();

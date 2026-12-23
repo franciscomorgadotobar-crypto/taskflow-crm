@@ -54,4 +54,24 @@ assert.ok(!xml.includes('Total primer mes'), 'No debe usarse la etiqueta antigua
 assert.ok(!xml.includes('Beneficio neto') && !xml.includes('Beneficio neto'), 'No deben mostrarse beneficios como descuentos');
 const alternate = await createQuoteWordBlob({ ...sample, absorbIva: true }, docx);
 assert.ok(alternate.size > 10000);
-console.log('QUOTE WORD DOCX PASS', file.size, alternate.size);
+// Verifica la identificación comercial de Gestión Interna también en el archivo final.
+const internal = {
+  code: 'GI_WEB', name: 'Gestión Interna Usuario Web', quantity: 2,
+  unitPrice: 0.5, subtotal: 1, discount: 0, total: 1,
+  periodicity: 'mensual', description: 'Detalle personalizado del cliente.'
+};
+const internalDoc = {...sample, lines:[internal], optionalItems:[internal]};
+const internalModel = quoteWordModel(internalDoc);
+for (const row of [...internalModel.items, ...internalModel.optional]) {
+  assert.match(row.name, /reparaciones y laboratorio/i);
+  assert.match(row.description, /trazabilidad de reparaciones/i);
+  assert.ok(row.description.includes(internal.description));
+  assert.equal(row.quantity, 2);
+}
+const internalBlob = await createQuoteWordBlob(internalDoc, docx);
+const internalZip = await JSZip.loadAsync(Buffer.from(await internalBlob.arrayBuffer()));
+const internalXml = await internalZip.file('word/document.xml').async('string');
+assert.ok(internalXml.includes('Reparaciones / laboratorio'));
+assert.ok(internalXml.includes('trazabilidad de reparaciones'));
+assert.ok(internalXml.includes('Detalle personalizado del cliente.'));
+console.log('QUOTE WORD DOCX PASS', file.size, alternate.size, internalBlob.size);

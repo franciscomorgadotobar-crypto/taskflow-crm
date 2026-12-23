@@ -87,6 +87,10 @@ function fromDbQuote(r, items = [], discounts = []) {
     owner: r.owner_name || '',
     sellerName: r.seller_name || r.owner_name || '',
     status: r.status,
+    acceptedDate: r.accepted_date || '',
+    acceptanceMethod: r.acceptance_method || '',
+    acceptanceNotes: r.acceptance_notes || '',
+    acceptedBy: r.accepted_by || '',
     number: r.number || '',
     priceListId: r.price_list_id || '',
     currency: r.currency || 'UF',
@@ -470,6 +474,13 @@ export async function saveQuote(draft, baseId = '') {
     reportError('No se pudo guardar la cotización', error || new Error('El servidor no confirmó la cotización.'));
     return null;
   }
+  await hydrate();
+  return data;
+}
+
+export async function registerQuoteAcceptance(id, date, method, notes = '') {
+  const {data,error}=await supabase.rpc('register_quote_acceptance',{p_quote_id:id,p_date:date,p_method:method,p_notes:notes});
+  if (error || !data?.id) { reportError('No se pudo registrar la aceptación',error || new Error('Sin confirmación del servidor')); return null; }
   await hydrate();
   return data;
 }

@@ -1,13 +1,14 @@
 /**
  * Nombres y alcances explicados para quien recibe una cotización sin haber
  * asistido a una demostración comercial. No interviene en precios ni cálculos.
- * La descripción guardada en la versión tiene prioridad sobre los textos base.
+ * Se conserva el detalle guardado; para Gestión Interna se aclara además
+ * el propósito comercial del módulo, incluso en versiones anteriores.
  */
 export const CLIENT_SERVICE_NAMES = Object.freeze({
   GE_BASE: 'Gestión Externa - Plan Base (plataforma web administrativa para gestión técnica)',
   GE_APP: 'Gestión Externa - Usuario App (aplicación móvil para gestión de trabajos en terreno)',
-  GI_BASE: 'Gestión Interna - Plan Base (plataforma web para coordinar operaciones internas)',
-  GI_WEB: 'Gestión Interna - Usuario Web (acceso para técnicos y colaboradores)',
+  GI_BASE: 'Gestión Interna - Plan Base (reparaciones y laboratorio)',
+  GI_WEB: 'Gestión Interna - Usuario Web (reparaciones y laboratorio)',
   INV_ENTRADA: 'Inventario - Plan Entrada',
   INV_BASICO: 'Inventario - Plan Básico',
   INV_MEDIO: 'Inventario - Plan Medio',
@@ -36,12 +37,12 @@ export const CLIENT_SERVICE_SCOPES = Object.freeze({
     'Registro y actualización del avance de las actividades desde el móvil.'
   ].join('\n'),
   GI_BASE: [
-    'Plataforma web para organizar y supervisar las operaciones internas.',
-    'Centralización de actividades y seguimiento de su ejecución.'
+    'Módulo web para la gestión y trazabilidad de reparaciones y/o procesos de laboratorio.',
+    'Organización de los trabajos, seguimiento de su estado e historial de las intervenciones.'
   ].join('\n'),
   GI_WEB: [
-    'Acceso web individual para técnicos o colaboradores de la operación.',
-    'Consulta y seguimiento de las actividades que les correspondan.'
+    'Acceso web individual al módulo de gestión y trazabilidad de reparaciones y/o laboratorio.',
+    'Consulta y seguimiento de los trabajos asignados a técnicos y colaboradores.'
   ].join('\n'),
   INV_ENTRADA: [
     'Hasta 200 ítems de inventario',
@@ -96,6 +97,19 @@ export const CLIENT_SERVICE_SCOPES = Object.freeze({
   TRAIN_PRE_RM: 'Capacitación presencial en Santiago, según horas contratadas.'
 });
 
+// Identifica exactamente los textos genéricos distribuidos con el catálogo
+// anterior; no se reemplazan las descripciones personalizadas de los clientes.
+const LEGACY_INTERNAL_SCOPES = Object.freeze({
+  GI_BASE: 'Plataforma web para organizar y supervisar las operaciones internas.\nCentralización de actividades y seguimiento de su ejecución.',
+  GI_WEB: 'Acceso web individual para técnicos o colaboradores de la operación.\nConsulta y seguimiento de las actividades que les correspondan.'
+});
+export const isInternalRepairService = (item = {}) => Object.hasOwn(LEGACY_INTERNAL_SCOPES, String(item?.code || '').toUpperCase());
+
+/** Nombre del catálogo con aclaración únicamente en los productos de Gestión Interna. */
+export function catalogServiceName(item = {}) {
+  return isInternalRepairService(item) ? clientServiceName({ ...item, code: String(item.code).toUpperCase() }) : String(item?.name || '');
+}
+
 const fmtCount = (n) => new Intl.NumberFormat('es-CL', {maximumFractionDigits: 0}).format(Number(n) || 0);
 
 export function clientServiceName(item = {}) {
@@ -110,8 +124,18 @@ export function clientServiceName(item = {}) {
 
 export function clientServiceScope(item = {}) {
   const explicit = String(item.description || '').trim();
-  if (explicit) return explicit;
   const code = String(item.code || '');
+  if (isInternalRepairService(item)) {
+    const key = code.toUpperCase();
+    const scope = CLIENT_SERVICE_SCOPES[key];
+    const normalised = explicit.replace(/\r\n/g, '\n');
+    if (!explicit || normalised === LEGACY_INTERNAL_SCOPES[key]) return scope;
+    // Añade el contexto sin borrar ni duplicar un alcance comercial personalizado.
+    const purpose = scope.split('\n')[0];
+    return normalised.split('\n').some(line => line.trim() === purpose)
+      ? explicit : purpose + '\n' + explicit;
+  }
+  if (explicit) return explicit;
   if (CLIENT_SERVICE_SCOPES[code]) return CLIENT_SERVICE_SCOPES[code];
   if (/^PACK_INV_\d+$/.test(code))
     return 'Amplía la capacidad contratada en ' + fmtCount(code.slice(9)) + ' ítems de inventario.';
@@ -130,4 +154,16 @@ export function clientServiceQuantity(item = {}) {
   if (/^(INV_(ENTRADA|BASICO|MEDIO|AVANZADO|FULL)|GE_BASE|GI_BASE)$/.test(code))
     return quantity + (Number(item.quantity) === 1 ? ' plan contratado' : ' planes contratados');
   return quantity + (Number(item.quantity) === 1 ? ' unidad contratada' : ' unidades contratadas');
+}
+
+/** Módulo comercial independiente de la periodicidad de cobro. */
+export function clientServiceModule(item = {}) {
+  const code = String(item.code || '').toUpperCase();
+  const name = [item.name, item.category].filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/^(INV_|PACK_INV_|PACK_SER_)/.test(code) || /inventario|equipos seriados/.test(name)) return 'Inventario';
+  if (/^GI_/.test(code) || /gestion interna/.test(name)) return 'Reparaciones / laboratorio';
+  if (/^(LAB_|LABORATORIO)/.test(code) || /laboratorio/.test(name)) return 'Laboratorio';
+  if (/^(GE_|OTS?_)/.test(code) || /gestion externa|orden(?:es)? de trabajo|\bots?\b/.test(name)) return 'OTs';
+  if (/^(SETUP|CFG_ADV|TRAIN_)/.test(code) || /puesta en marcha|capacitacion|habilitacion|configuracion/.test(name)) return 'Implementación';
+  return String(item.category || '').trim() || 'Servicios';
 }

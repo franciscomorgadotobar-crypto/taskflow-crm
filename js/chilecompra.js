@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js';
 import { isReadOnly, session } from './auth.js';
-import { hydrate as hydrateCrm } from './store.js';
+import { hydrate as hydrateCrm, getLead } from './store.js';
 import { escapeHtml as e, fmtDate, openExternal, toast } from './utils.js';
 
 export const chilecompraState = {
@@ -452,7 +452,7 @@ async function convertCmToCrm(code) {
   if (chilecompraState.cmSelectedCode === code) {
     await loadCmOrderDetail(code);
   }
-  toast('Orden de Convenio Marco agregada al CRM.');
+  toast('Convenio Marco en gestión de ChileCompra. No se suma al embudo de ventas.');
   return data;
 }
 
@@ -1060,7 +1060,7 @@ function detailPanel(o) {
       ['coincidencias','Coincidencias']
     ].map(([id,label]) => `<button type="button" data-cc-detail-tab="${id}" class="${chilecompraState.detailTab === id ? 'active' : ''}">${label}</button>`).join('')}</div>
     ${detailBody(o)}
-    <div class="cc-detail-actions">${o.radar_state === 'crm' ? '<button type="button" class="primary-btn" disabled>✓ Ya está en CRM</button>' : `<button type="button" class="primary-btn" data-cc-crm="${o.id}">▣ Agregar al CRM</button>`}<button type="button" class="ghost-btn" data-cc-save="${o.id}">${o.radar_state === 'guardado' ? '✓ Guardada' : '♡ Guardar'}</button><button type="button" class="ghost-btn" data-cc-discard="${o.id}">⊘ Descartar</button><button type="button" class="link-btn cc-market-link" data-cc-market>Intentar abrir ficha oficial ↗</button></div>
+    <div class="cc-detail-actions">${o.radar_state === 'crm' ? (o.lead_id && getLead(o.lead_id) ? `<button type="button" class="primary-btn" data-action="open-detail" data-id="${e(o.lead_id)}">Abrir ficha de gestión</button>` : '<button type="button" class="primary-btn" disabled>✓ En gestión</button>') : `<button type="button" class="primary-btn" data-cc-crm="${o.id}">▣ Gestionar licitación</button>`}<button type="button" class="ghost-btn" data-cc-save="${o.id}">${o.radar_state === 'guardado' ? '✓ Guardada' : '♡ Guardar'}</button><button type="button" class="ghost-btn" data-cc-discard="${o.id}">⊘ Descartar</button><button type="button" class="link-btn cc-market-link" data-cc-market>Intentar abrir ficha oficial ↗</button></div>
   </aside>`;
 }
 
@@ -1724,7 +1724,7 @@ function renderCmOrderPage() {
           </dl></article>`).join('') : '<div class="cc-empty">La API todavía no devolvió el detalle de ítems para esta orden.</div>'}</div>
         </section>
         <div class="cc-detail-actions cc-cm-detail-actions">
-          <button type="button" class="primary-btn" data-cm-crm="${e(order.code)}" ${state==='crm'?'disabled':''}>${state==='crm'?'✓ Ya está en CRM':'Agregar al CRM'}</button>
+          ${state==='crm' && order.commercial_state?.lead_id && getLead(order.commercial_state.lead_id) ? `<button type="button" class="primary-btn" data-action="open-detail" data-id="${e(order.commercial_state.lead_id)}">Abrir ficha de gestión</button>` : `<button type="button" class="primary-btn" data-cm-crm="${e(order.code)}" ${state==='crm'?'disabled':''}>${state==='crm'?'✓ En gestión':'Gestionar Convenio Marco'}</button>`}
           <button type="button" class="ghost-btn" data-cm-state="guardado" data-cm-code="${e(order.code)}">${state==='guardado'?'✓ Guardada':'♡ Guardar'}</button>
           <button type="button" class="ghost-btn" data-cm-state="descartado" data-cm-code="${e(order.code)}">⊘ Descartar</button>
         </div>
@@ -2083,7 +2083,7 @@ async function convertToCrm(id) {
   const { data, error } = await supabase.rpc('chilecompra_convert_opportunity', { p_opportunity_id: id });
   if (error) throw error;
   await Promise.all([hydrateCrm(), hydrateChileCompra()]);
-  toast('Oportunidad agregada al CRM.');
+  toast('Licitación en gestión de ChileCompra. No se suma al embudo de ventas.');
   return data;
 }
 

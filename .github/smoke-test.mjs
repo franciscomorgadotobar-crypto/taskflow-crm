@@ -8,7 +8,7 @@ const cases = [
 
 try {
   for (const testCase of cases) {
-    const page = await browser.newPage({ viewport: testCase.viewport });
+    const page = await browser.newPage({ viewport: testCase.viewport, locale: 'en-US' });
     const pageErrors = [];
     const consoleErrors = [];
 
@@ -51,6 +51,40 @@ try {
     if (!state.hasAppModule) throw new Error(`[${testCase.name}] No se encontró el módulo js/app.js.`);
     if (!state.authVisible && !state.appVisible) throw new Error(`[${testCase.name}] Pantalla blanca: authScreen y appShell siguen ocultos.`);
     if (state.horizontalOverflow) throw new Error(`[${testCase.name}] Hay overflow horizontal global (${state.width}x${state.height}).`);
+
+    // Calendario independiente del idioma del navegador, incluso en formularios dinámicos.
+    const dates = await page.evaluate(async () => {
+      const host=document.createElement('form');
+      host.innerHTML='<label>Fecha<input id="tfFixtureDate" type="date" min="2026-12-01" max="2026-12-10" value="2026-12-03"></label><label>Fecha y hora<input id="tfFixtureDateTime" type="datetime-local" value="2026-12-03T14:30"></label>';
+      document.body.append(host);
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      try {
+        const input=host.querySelector('#tfFixtureDate'), dt=host.querySelector('#tfFixtureDateTime');
+        const b=host.querySelector('[data-date-for="tfFixtureDate"]'), bdt=host.querySelector('[data-date-for="tfFixtureDateTime"]');
+        const initial=b?.textContent.includes('03/12/2026') && bdt?.textContent.includes('14:30');
+        input.value='2026-12-05';
+        const synced=b?.textContent.includes('05/12/2026');
+        let changes=0;input.addEventListener('change',()=>changes++);
+        b.click();
+        const cal=document.getElementById('tfSpanishCalendar');
+        const spanish=cal.open && cal.querySelector('.tf-cal-month').selectedOptions[0].textContent==='diciembre' && cal.textContent.includes('Limpiar') && cal.textContent.includes('Cancelar') && cal.querySelector('.tf-cal-weekday').textContent==='Lu';
+        const range=cal.querySelector('[data-date="2026-12-11"]').disabled;
+        cal.querySelector('[data-date="2026-12-08"]').click();
+        const saved=input.value==='2026-12-08'&&changes===1&&b.textContent.includes('08/12/2026');
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        bdt.click();
+        cal.querySelector('[data-date="2026-12-09"]').click();
+        cal.querySelector('#tfCalendarHour').value='18';cal.querySelector('#tfCalendarMinute').value='45';
+        [...cal.querySelectorAll('button')].find(x=>x.textContent==='Aceptar').click();
+        const datetime=dt.value==='2026-12-09T18:45'&&bdt.textContent.includes('18:45');
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        b.click();[...cal.querySelectorAll('button')].find(x=>x.textContent==='Limpiar').click();
+        const cleared=input.value==='' && b.textContent.includes('Seleccionar fecha');
+        return {initial,synced,spanish,range,saved,datetime,cleared,lang:document.documentElement.lang==='es-CL'};
+      } finally {document.getElementById('tfSpanishCalendar')?.close();host.remove();}
+    });
+    if (Object.values(dates).some(v=>!v)) throw new Error('Calendario español: '+JSON.stringify(dates));
+    console.log('SPANISH CALENDAR PASS',testCase.name,JSON.stringify(dates));
 
     // En IVA absorbido se muestra «IVA incluido», pero sin desglose interno.
     const rendered = await page.evaluate(async () => {
@@ -135,18 +169,18 @@ try {
       // Comprobar estructura real y CSS aplicado para el generador html2pdf.
       docNode.style.cssText = 'position:absolute;left:-10000px;width:780px';
       document.body.appendChild(docNode);
-      const scopeSection = docNode.querySelector('.qd-included-capacities');
       const benefitsSection = docNode.querySelector('.qd-included-benefits');
       const economicSection = docNode.querySelector('.qd-unified-economics');
       const financialGroup = economicSection?.querySelector('.qd-financial-group');
       const summary = economicSection?.querySelector('.qd-economic-summary');
       const allRows = [...(economicSection?.querySelectorAll('.qd-unified-table tbody tr') || [])];
-      const orderOK = scopeSection?.nextElementSibling === benefitsSection &&
-        benefitsSection?.nextElementSibling === economicSection;
+      const orderOK = Boolean(benefitsSection && economicSection) &&
+        benefitsSection.nextElementSibling === economicSection &&
+        allRows.every(row => row.querySelector('td:first-child .qd-line-scope li'));
       const groupingOK = Boolean(economicSection && financialGroup && summary) &&
         allRows.length === 4 &&
-        allRows.filter((row) => row.querySelector('.qd-billing-once')).length === 1 &&
-        allRows.filter((row) => row.querySelector('.qd-billing-monthly')).length === 3 &&
+        allRows.map(row => row.querySelector('.qd-module-tag')?.textContent.trim()).join('|') === 'Implementación|OTs|OTs|Inventario' &&
+        allRows.map(row => row.querySelector('td:nth-child(2)')?.textContent.trim()).join('|') === '4|1|20|1' &&
         summary.querySelectorAll('.qd-economic-summary-row').length === 2 &&
         !economicSection.querySelector('.qd-setup-section, .qd-monthly-section') &&
         getComputedStyle(financialGroup).breakInside === 'avoid';
@@ -408,17 +442,18 @@ try {
         commercialEmailQuality,
         absorbedEmailHasIva: /IVA incluido/i.test(email),
         absorbedEmailHasFinalTotal: email.includes('238,00'),
-        fullCapacityIncluded: full.includes('Ítems de inventario ilimitados desde 10.000') && full.includes('Hasta 20.000 equipos seriados') && full.includes('Qué incluye cada solución contratada'),
+        fullCapacityIncluded: full.includes('Ítems de inventario ilimitados desde 10.000') && full.includes('Hasta 20.000 equipos seriados') && Boolean(new DOMParser().parseFromString(full,'text/html').querySelector('.qd-unified-table tbody tr .qd-line-scope')),
         commercialLanguage: full.includes('Propuesta de soluciones TaskFlow') && full.includes('Valor total del contrato'),
         noInvestmentTerminology: !/inversi[oó]n/i.test([normal, withSetup, monthlyOnly, email].join(' ')) && withSetup.includes('Total puesta en marcha') && monthlyOnly.includes('Total mensual') && normal.includes('Valor total del contrato'),
-        oldQuoteHasScope: oldHtml.includes('Qué incluye cada solución contratada') &&
+        oldQuoteHasScope: allRows.length === 4 &&
+          allRows.every(row => row.querySelector('.qd-line-scope li')) &&
           oldHtml.includes('plataforma web administrativa para gestión técnica') &&
           oldHtml.includes('aplicación móvil para gestión de trabajos en terreno') &&
-          oldHtml.includes('20 accesos de usuario') &&
-          oldHtml.includes('4 horas contratadas') &&
+          allRows[0].querySelector('td:nth-child(2)').textContent.trim() === '4' &&
+          allRows[2].querySelector('td:nth-child(2)').textContent.trim() === '20' &&
           oldHtml.includes('Ítems de inventario ilimitados desde 10.000'),
         oldQuoteNoInternalStatus: !oldHtml.includes('Estado:') && !oldHtml.includes('Borrador'),
-        benefitsBelowScope: orderOK && headingsOK,
+        benefitsBeforeEconomicTable: orderOK && headingsOK,
         pricesNotSplit: groupingOK,
         discountMonthsHidden,
         projectionAndTotalTogether: normal.includes('class="qd-projection-summary"') &&
@@ -457,7 +492,7 @@ try {
         !rendered.normalHasIva || !rendered.absorbedHasFinalTotal || !rendered.projectionUsesFinalPrice ||
         !rendered.commercialEmailQuality || !rendered.absorbedEmailHasIva || !rendered.absorbedEmailHasFinalTotal ||
         !rendered.fullCapacityIncluded || !rendered.commercialLanguage || !rendered.noInvestmentTerminology || !rendered.oldQuoteHasScope ||
-        !rendered.oldQuoteNoInternalStatus || !rendered.benefitsBelowScope ||
+        !rendered.oldQuoteNoInternalStatus || !rendered.benefitsBeforeEconomicTable ||
         !rendered.pricesNotSplit || !rendered.financialHeading || !rendered.commercialDiscountClarity || !rendered.wordButtonsPresent || !rendered.taxAndMonthlyLabels || !rendered.projectionAndTotalTogether || !rendered.discountMonthsHidden) {
       throw new Error('Documento USD de IVA absorbido incorrecto: ' + JSON.stringify(rendered));
     }
@@ -649,7 +684,7 @@ try {
           fitsWidth: documentNode.scrollWidth <= documentNode.clientWidth + 2 &&
             body.scrollWidth <= body.clientWidth + 2,
           singleColumn: getComputedStyle(documentNode.querySelector('.qd-head')).gridTemplateColumns.trim().split(/\s+/).length === 1,
-          planSingleColumn: getComputedStyle(documentNode.querySelector('.qd-plan-grid')).gridTemplateColumns.trim().split(/\s+/).length === 1,
+          scopeFitsMobile: [...financialTable.querySelectorAll('tbody tr')].every(row => {const scope=row.querySelector('.qd-line-scope');return !!scope && scope.scrollWidth<=scope.clientWidth+2;}),
           priceCards: getComputedStyle(financialTable).display === 'block',
           labeledPrices: Boolean(financialTable.querySelector('td[data-label="Valor unitario UF"]')),
           footerButtonsVisible: [...dialog.querySelectorAll('.modal-actions button')]
