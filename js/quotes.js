@@ -26,6 +26,7 @@ const fromDbPriceList = (r) => ({
   name: r.name,
   currency: r.currency || 'UF',
   status: r.status || 'vigente',
+  isDefault: r.is_default || false,
   sourceFile: r.source_file || '',
   issuerProfile: r.issuer_profile || {},
   commercialInfo: Array.isArray(r.commercial_info) ? r.commercial_info : [],
@@ -243,6 +244,13 @@ export async function updatePriceList(id, patch) {
   if ('status' in patch) row.status = patch.status;
   if ('issuerProfile' in patch) row.issuer_profile = patch.issuerProfile || {};
   if ('commercialInfo' in patch) row.commercial_info = Array.isArray(patch.commercialInfo) ? patch.commercialInfo : [];
+  if ('isDefault' in patch) row.is_default = !!patch.isDefault;
+  if (row.is_default) {
+    // Solo una lista predefinida por organización (índice único en la BD):
+    // se quita la marca a las demás antes de ponerla en esta.
+    const org = getPriceList(id)?.organizationId;
+    if (org) await supabase.from('price_lists').update({ is_default: false }).eq('organization_id', org).neq('id', id);
+  }
   const { data, error: updateError } = await supabase.from('price_lists').update(row).eq('id', id).select('id');
   const error = updateError || (!data?.length ? new Error('El servidor no confirmó el cambio.') : null);
   if (error) {

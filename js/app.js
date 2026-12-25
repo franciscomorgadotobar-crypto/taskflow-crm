@@ -1659,7 +1659,7 @@ async function submitTemplatePack(ev) {
 }
 
 function commercialV2Draft() {
-  const list = quoteState.priceLists.find(l => l.status === 'vigente') || quoteState.priceLists[0];
+  const list = quoteState.priceLists.find(l => l.isDefault) || quoteState.priceLists.find(l => l.status === 'vigente') || quoteState.priceLists[0];
   const rows = [...document.querySelectorAll('.v2-select:checked')].map(el => {
     const qty = Math.max(1, Math.floor(Number(el.closest('label').querySelector('.v2-qty')?.value || 1)));
     const unitPrice = Number(el.dataset.price || 0);
@@ -3880,6 +3880,12 @@ const ACTIONS = {
     const archive = list.status === 'vigente';
     if (archive && !confirm(`¿Archivar "${list.name}"? No se podrá usar en cotizaciones nuevas; las existentes no cambian.`)) return;
     if (await updatePriceList(id, { status: archive ? 'archivada' : 'vigente' })) toast(archive ? 'Lista archivada.' : 'Lista reactivada.');
+  },
+  'set-default-price-list': async (id) => {
+    if (!isAdmin()) return toast(ADMIN_ONLY_LISTS, 'error');
+    const list = getPriceList(id);
+    if (!list) return;
+    if (await updatePriceList(id, { isDefault: true })) toast(`"${list.name}" es ahora la lista predefinida.`);
   },
   'delete-price-list': async (id) => {
     if (!isAdmin()) return toast(ADMIN_ONLY_LISTS, 'error');

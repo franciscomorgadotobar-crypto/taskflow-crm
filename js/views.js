@@ -1471,7 +1471,7 @@ function renderPriceListItems(list) {
 function renderPriceLists(ui) {
   const lists = quoteState.priceLists;
   const admin = isAdmin();
-  const selected = lists.find((l) => l.id === ui.priceListId) || lists.find((l) => l.status === 'vigente') || lists[0] || null;
+  const selected = lists.find((l) => l.id === ui.priceListId) || lists.find((l) => l.isDefault) || lists.find((l) => l.status === 'vigente') || lists[0] || null;
   return `
     <div class="card">
       <div class="card-head">
@@ -1502,7 +1502,7 @@ function renderPriceLists(ui) {
                       </div></td>
                       <td>${e(l.currency)}</td>
                       <td class="num">${active} de ${items.length} activos</td>
-                      <td>${l.status === 'vigente' ? '<span class="badge success">Vigente</span>' : '<span class="badge warning">Archivada</span>'}</td>
+                      <td>${l.status === 'vigente' ? '<span class="badge success">Vigente</span>' : '<span class="badge warning">Archivada</span>'}${l.isDefault ? ' <span class="badge">Predefinida</span>' : ''}</td>
                       <td>${fmtDate(l.createdAt)}</td>
                       <td><div class="actions">
                         <button class="small-btn" data-action="view-price-list" data-id="${l.id}">Ver</button>
@@ -1511,6 +1511,7 @@ function renderPriceLists(ui) {
                         ${
                           admin
                             ? `<button class="small-btn" data-action="edit-price-brand" data-id="${l.id}">Empresa</button>
+                               ${l.isDefault ? '' : `<button class="small-btn" data-action="set-default-price-list" data-id="${l.id}">Hacer predefinida</button>`}
                                <button class="small-btn" data-action="toggle-price-list" data-id="${l.id}">${l.status === 'vigente' ? 'Archivar' : 'Reactivar'}</button>
                                <button class="small-btn danger" data-action="delete-price-list" data-id="${l.id}">Eliminar</button>`
                             : ''
@@ -1583,7 +1584,7 @@ export function commercialV2DocHtml({ company = '', contact = '', rows = [], cur
     '<footer style="border-top:1px solid #ddd;padding-top:12px;font-size:11px;color:#53657c">Valores tomados de la lista de precios vigente del CRM, sin descuentos ni impuestos. Esta propuesta preliminar no constituye contratación; condiciones finales sujetas a confirmación de 4R Labs.</footer></article>';
 }
 function renderCommercialQuoteV2() {
-  const list = quoteState.priceLists.find(x => x.status === 'vigente') || quoteState.priceLists[0];
+  const list = quoteState.priceLists.find(x => x.isDefault) || quoteState.priceLists.find(x => x.status === 'vigente') || quoteState.priceLists[0];
   const items = list ? itemsOfPriceList(list.id).filter(x => x.active) : [];
   return '<section class="card" style="padding:24px"><h2>Propuesta comercial · TaskFlow</h2><p>Seleccione las soluciones, revise las capacidades incluidas y prepare una propuesta clara para su cliente.</p>' +
     '<div class="form-grid"><label>Empresa<input id="v2Company" placeholder="Nombre de la empresa"></label><label>Contacto<input id="v2Contact" placeholder="Nombre del contacto"></label><label>Modalidad<select id="v2Mode"><option value="standard">Comercial estándar</option><option value="early">Acceso anticipado</option></select></label></div>' +
