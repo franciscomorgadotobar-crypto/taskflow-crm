@@ -1,3 +1,4 @@
+import { defenderDocumentSummary } from './defender-pricing.js';
 import { clientServiceName, clientServiceScope, clientServiceModule, catalogServiceName } from './quote-client-copy.js';
 import { readOptionalQuoteData } from './quote-optionals.js';
 import { QUOTE_IMPLEMENTATION_STEPS } from './quote-implementation.js';
@@ -47,8 +48,10 @@ export function quoteWordModel(rawDoc = {}) {
     ? doc.optionalItems
     : readOptionalQuoteData(doc.notes).items;
   const cleanNotes = readOptionalQuoteData(doc.notes).notes.replace(/\[\[TF_EARLY:.*?\]\]/g, '').trim();
-  const money = (value) => fmtAmount(value, currency) + ' ' + currency;
+  const defender = defenderDocumentSummary(doc);
+  const money = (value) => (defender && currency === 'UF' ? Number(value || 0).toLocaleString('es-CL',{minimumFractionDigits:2,maximumFractionDigits:4}) : fmtAmount(value, currency)) + ' ' + currency;
   return {
+    defender,
     number: doc.number || 'Cotización en preparación',
     version: doc.version || 1,
     issuer: doc.issuer || {},
@@ -153,7 +156,7 @@ export async function createQuoteWordBlob(rawDoc, lib) {
   const put = (...entries) => children.push(...entries);
   const line = (k, v) => p(k + ': ' + (v || '—'));
   const issuerName = model.issuer.commercialName || model.issuer.legalName || 'TaskFlow';
-  put(title('PROPUESTA COMERCIAL | ' + issuerName));
+  put(title((model.defender ? 'PROPUESTA TASKFLOW DEFENDER | ' : 'PROPUESTA COMERCIAL | ') + issuerName));
   put(p('Cotización ' + model.number + ' · Versión ' + model.version));
   if (model.issuer.legalName) put(p(model.issuer.legalName + (model.issuer.rut ? ' · RUT ' + model.issuer.rut : '')));
   if (model.issuer.email || model.issuer.website) put(p([model.issuer.email, model.issuer.website].filter(Boolean).join(' · ')));
@@ -169,6 +172,14 @@ export async function createQuoteWordBlob(rawDoc, lib) {
     for (const benefit of model.commercialInfo) put(p('• ' + benefit));
   }
   put(heading('Propuesta económica'));
+  if (model.defender) {
+    const d = model.defender;
+    put(p('Sin pago inicial. Cuotas netas en UF, más IVA; software por usuario activo.'));
+    put(table(['Componente', 'Cuota mensual neta'], d.groups.map(g => [g.name, model.money(g.monthly)]).concat([
+      ['Total mensual neto', model.money(d.monthly)], ['Total contrato neto', fmtAmount(d.contract, model.currency) + ' ' + model.currency]
+    ])));
+    if (d.ufValue > 0) put(p('CLP referencial: ' + fmtAmount(d.monthly * d.ufValue, 'CLP') + ' al mes · ' + fmtAmount(d.contract * d.ufValue, 'CLP') + ' contrato.'));
+  }
   put(p('Precios unitarios, valores de lista, descuentos y subtotales expresados como ' + model.taxBasis + '. Los importes finales indicados a continuación incluyen IVA.'));
   const financeHead = ['Solución / tipo', 'Cant.', 'Unit. ' + model.taxBasis, 'Base ' + model.taxBasis, 'Descuento ' + model.taxBasis, 'Subtotal ' + model.taxBasis];
   if (model.items.length) put(table(financeHead, model.items.map((it) => [

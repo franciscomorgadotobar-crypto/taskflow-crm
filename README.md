@@ -187,3 +187,12 @@ Paleta: `#1b3257`, `#1d71b8`, `#6caaf4`, `#9cbdf4`. Nombre visible de la PWA: `C
 ### Migración 0022 — integridad de claims Híper Foco
 
 `supabase/0022_hyperfocus_claim_integrity.sql` elimina la excepción de ownership detectada al validar 0021. La RLS vuelve a exigir que un comercial conserve su propio claim después de un UPDATE directo; claim, liberación y finalización legítimos pasan por RPCs SECURITY DEFINER que validan rol, organización y usuario. `hyperfocus_finalize_record` ignora cualquier intento del cliente de cambiar campaña/organización o transferir el claim a otro usuario, pero conserva el cierre atómico registro + interacción.
+
+### TaskFlow Defender — tarifas diciembre 2026
+
+El cotizador Defender calcula por perfil (municipal, aeroportuario o libre), modalidad SaaS/on-premise, usuarios, locales y plazo 12/24/36 meses. Las tarifas de hardware, etiquetas e implementación se prorratean sin pago inicial. El tramo de software se aplica a todos los usuarios activos; el total contractual estima que la dotación permanece constante. Los valores en UF se conservan y los importes CLP son referenciales.
+
+**Orden de despliegue:** aplicar `supabase/migrations/202612281700_defender_proration.sql`, luego ejecutar `tests/defender-dec2026.sql` en SQL Editor (verificación sin crear registros). Publicar el frontend solo tras pasar esas pruebas. El cambio de precisión se limita a códigos DEF26_<plazo>_; las cotizaciones históricas no se actualizan.
+Un admin/super abre Cotizaciones → TaskFlow Defender y prepara una primera propuesta por cada plazo necesario para registrar el catálogo versionado. No reemplazar la lista de Las Condes. Completar cliente, contacto, vendedor, condiciones y UF referencial antes de emitir. Las exportaciones PDF/Word existentes incluyen un resumen Defender; no se incorporan las imágenes ni el Excel específico en este cambio.
+
+Ejecutar `node tests/defender-dec2026.test.mjs` para comprobar los perfiles, tarifas, límites de tramo, prorrateo y totales de referencia. Comprobar también una vista previa autenticada y PDF/Word de prueba tras desplegar la migración, antes de enviar ofertas a clientes.

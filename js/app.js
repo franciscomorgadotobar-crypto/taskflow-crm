@@ -89,7 +89,7 @@ import {
   quoteFamilyOf
 } from './quotes.js';
 import { fetchQuoteRate, formatQuoteRate, parseQuoteRate } from './quote-rates.js';
-import { DEFENDER_DEFAULT, defenderConfig, defenderPriceListName, defenderPriceListItems, defenderQuoteLines, defenderNotes } from './defender-pricing.js';
+import { DEFENDER_DEFAULT, defenderConfig, defenderPriceListName, defenderPriceListItems, defenderQuoteLines, defenderNotes, DEFENDER_SOURCE, updateDefenderConfig, isDefender2026List } from './defender-pricing.js';
 import { mountQuoteCatalog } from './quote-rich-picker.js';
 import { clientServiceScope, isInternalRepairService } from './quote-client-copy.js';
 import { readOptionalQuoteData, writeOptionalQuoteData } from './quote-optionals.js';
@@ -1731,7 +1731,7 @@ function issuerProfileFromFields(prefix) {
 const activePriceLists = () => quoteState.priceLists.filter((l) => l.status === 'vigente');
 const defenderListMonths = (listId) => {
   const name = getPriceList(listId)?.name || '';
-  const match = name.match(/^TaskFlow Defender · (?:referencia Las Condes|arriendo mensual) · (12|24|36) meses$/);
+  const match = name.match(/^TaskFlow Defender · (?:referencia Las Condes|arriendo mensual|diciembre 2026) · (12|24|36) meses$/);
   return match ? Number(match[1]) : null;
 };
 const listItemOf = (id) => getPriceListItem(id);
@@ -1919,6 +1919,14 @@ function scheduleQuotePreview() {
   quotePreviewTimer = setTimeout(runQuotePreview, 300);
 }
 
+function validateDefenderPreview(b, calc) {
+  if (!isDefender2026List(getPriceList(b.priceListId)?.name)) return;
+  const expected = b.items.reduce((sum, it) => sum + Number(listItemOf(it.priceListItemId)?.price || 0) * Number(it.quantity), 0);
+  if (Math.abs(Number(calc.monthly?.subtotal) - expected) > 0.0001) {
+    throw new Error('El servidor no conserva la precisión de las cuotas Defender. Aplica la migración de diciembre 2026 antes de emitir.');
+  }
+}
+
 async function runQuotePreview() {
   const b = ui.quoteBuilder;
   if (!b || !$('quoteDialog').open) return;
@@ -1932,6 +1940,7 @@ async function runQuotePreview() {
   }
   try {
     const calc = await previewQuote(b);
+    validateDefenderPreview(b, calc);
     if (seq !== quotePreviewSeq || ui.quoteBuilder !== b) return;
     Object.assign(b, { calc, calcError: '' });
   } catch (err) {
@@ -1948,7 +1957,7 @@ function quoteRatesNeeded() {
   const target = b?.currency;
   const conversion = Boolean(source && target && source !== target);
   return {
-    uf: conversion && (source === 'UF' || target === 'UF'),
+    uf: (conversion && (source === 'UF' || target === 'UF')) || isDefender2026List(getPriceList(b?.priceListId)?.name),
     usd: conversion && (source === 'USD' || target === 'USD')
   };
 }
@@ -2268,6 +2277,10 @@ function handleQuoteFormChange(ev) {
       b.absorbIva = b.currency === 'USD' && el.checked;
       return scheduleQuotePreview();
     case 'quoteCurrency':
+      if (isDefender2026List(getPriceList(b.priceListId)?.name) && el.value !== 'UF') {
+        el.value = 'UF';
+        toast('Defender diciembre 2026 se cotiza en UF; el CLP es referencial.', 'error');
+      }
       b.currency = el.value;
       syncQuoteAbsorbIvaField();
       renderQuoteDiscounts();
@@ -2357,6 +2370,7 @@ async function submitQuoteBuilder(e) {
   if (!b.paymentTerms) return toast('Selecciona la condición de pago.', 'error');
   if (!b.items.length) return toast('Agrega al menos una línea de servicio.', 'error');
   const defenderMonths = defenderListMonths(b.priceListId);
+  if (isDefender2026List(getPriceList(b.priceListId)?.name) && b.currency !== 'UF') return toast('Defender debe cotizarse en UF.', 'error');
   if (defenderMonths && b.contractMonths !== defenderMonths) {
     return toast('El plazo de Defender debe coincidir con los ' + defenderMonths + ' meses de la lista de precios.', 'error');
   }
@@ -2375,6 +2389,10 @@ async function submitQuoteBuilder(e) {
     return toast('Revisa el valor UF: debe expresarse en pesos, no en unidades ni decimales.', 'error');
   }
 
+  if (isDefender2026List(getPriceList(b.priceListId)?.name)) {
+    try { validateDefenderPreview(b, await previewQuote(b)); }
+    catch (err) { return toast(err.message, 'error'); }
+  }
   const pricedOptionals = buildQuoteOptionalItems(b);
   if (pricedOptionals.length !== b.optionalItems.length) return toast('Revisa la moneda y las tasas de los complementos opcionales.', 'error');
   const notesWithEarly = b.early ? `${b.notes}\n[[TF_EARLY:${encodeURIComponent(JSON.stringify(b.early))}]]` : b.notes;
@@ -2388,7 +2406,7 @@ async function submitQuoteBuilder(e) {
 }
 
 
-/* ---------- TaskFlow Defender municipal ---------- */
+/* ---------- TaskFlow Defender · diciembre 2026 ---------- */
 
 /** La primera carga la hace un administrador a través de la RPC de catálogo existente. */
 async function defenderEnsurePriceList(config) {
@@ -2403,15 +2421,15 @@ async function defenderEnsurePriceList(config) {
     const added = await importPriceList({
       name, currency: 'UF',
       items: defenderPriceListItems(config),
-      sourceFile: 'Cotizacion_TaskFlow_Defender_Las_Condes_v2.xlsx'
+      sourceFile: DEFENDER_SOURCE
     });
     if (!added) return null;
     list = activePriceLists().find((item) => item.name === name);
     if (!list) return toast('La lista no aparece todavía. Actualiza el catálogo y vuelve a intentar.', 'error');
     // Datos disponibles de la empresa; RUT, dirección y logo los completa el administrador.
     await updatePriceList(list.id, {
-      issuerProfile: { commercialName: '4R Labs' },
-      commercialInfo: ['TaskFlow Defender · gestión y trazabilidad de equipamiento municipal', 'Soporte 8×5 y mantención de hardware incluidos']
+      issuerProfile: { commercialName: '4R Labs', ...(activePriceLists().find(x => x.name.includes('referencia Las Condes'))?.issuerProfile || {}) },
+      commercialInfo: ['TaskFlow Defender · gestión y trazabilidad de equipamiento', 'Soporte 8×5, mantención y garantía durante el contrato']
     });
     list = getPriceList(list.id) || list;
   }
@@ -2432,10 +2450,7 @@ async function defenderEnsurePriceList(config) {
 async function prepareDefenderQuote() {
   if (isReadOnly()) return toast('Tu perfil es de solo lectura.', 'error');
   const config = defenderConfig(ui.defenderDraft || DEFENDER_DEFAULT);
-  if (config.hardwareMode === 'reference') {
-    const accepted = confirm('La planilla Las Condes describe hardware en UF/mes, pero el resumen lo prorratea por 12. Se usará el resumen prorrateado de referencia. ¿Continuar con esta interpretación?');
-    if (!accepted) return;
-  }
+  if (config.deployment === 'onprem' && config.onPremHours < 1) return toast('Indica las horas de instalación on-premise.', 'error');
   const list = await defenderEnsurePriceList(config);
   if (!list) return;
   openQuoteBuilder();
@@ -2459,8 +2474,9 @@ async function prepareDefenderQuote() {
   syncQuoteAbsorbIvaField();
   syncQuoteRateFields();
   renderQuoteDiscounts();
+  loadQuoteRates();
   scheduleQuotePreview();
-  toast('TaskFlow Defender cargado. Completa municipio, contacto y condiciones antes de guardar.');
+  toast('TaskFlow Defender cargado. Completa cliente, contacto y condiciones antes de guardar.');
 }
 
 /* ---------- PDF ---------- */
@@ -3963,7 +3979,7 @@ const ACTIONS = {
     const b = ui.quoteBuilder;
     if (!b) return;
     readQuoteHeader();
-    if (!b.calc) await runQuotePreview();
+    if (!b.calc || isDefender2026List(getPriceList(b.priceListId)?.name)) await runQuotePreview();
     if (!b.calc) return toast(b.calcError || 'Completa la cotización para previsualizarla.', 'error');
     $('quoteBuilderPreviewBody').innerHTML = quoteDocHtml(builderDoc());
     if ($('quotePreviewDialog').open) $('quotePreviewDialog').close();
@@ -3971,11 +3987,13 @@ const ACTIONS = {
   },
   'quote-builder-pdf': async () => {
     const b = ui.quoteBuilder;
+    if (b && isDefender2026List(getPriceList(b.priceListId)?.name)) await runQuotePreview();
     if (!b?.calc) return toast(b?.calcError || 'Completa la cotización para generar el PDF.', 'error');
     await downloadQuotePdf(builderDoc());
   },
   'quote-builder-word': async () => {
     const b = ui.quoteBuilder;
+    if (b && isDefender2026List(getPriceList(b.priceListId)?.name)) await runQuotePreview();
     if (!b?.calc) return toast(b?.calcError || 'Completa la cotización para generar el Word.', 'error');
     readQuoteHeader();
     await downloadQuoteWord(builderDoc());
@@ -4058,15 +4076,12 @@ async function handleViewInput(ev) {
   const el = ev.target;
   if (el.dataset?.defenderField) {
     const key = el.dataset.defenderField;
-    const current = defenderConfig(ui.defenderDraft || DEFENDER_DEFAULT);
-    const next = { ...current, [key]: el.value };
-    if (key === 'users') {
-      // Si los tags aún siguen la dotación previa, ajustarlos automáticamente.
-      for (const tag of ['tagMini', 'tagStandard', 'tagTextile']) {
-        if (next[tag] === current.users) next[tag] = Number(el.value);
-      }
+    ui.defenderDraft = updateDefenderConfig(ui.defenderDraft || DEFENDER_DEFAULT, key, el.value);
+    for (const field of document.querySelectorAll('[data-defender-field]')) {
+      if (field !== el && ui.defenderDraft[field.dataset.defenderField] !== undefined) field.value = ui.defenderDraft[field.dataset.defenderField];
     }
-    ui.defenderDraft = defenderConfig(next);
+    const hours = $('defenderHoursField');
+    if (hours) hours.hidden = ui.defenderDraft.deployment !== 'onprem';
     const summary = $('defenderSummaryRoot');
     if (summary) summary.innerHTML = renderDefenderSummaryHtml(ui.defenderDraft);
     return;

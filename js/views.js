@@ -35,7 +35,7 @@ import { buildQuoteOptionalItems, itemsOfPriceList, quoteGroupsOf, quotePlanLabe
 import { readOptionalQuoteData } from './quote-optionals.js';
 import { QUOTE_IMPLEMENTATION_STEPS } from './quote-implementation.js';
 import { quoteDiscountComparison, quoteDiscountPercent } from './quote-commercial-pricing.js';
-import { DEFENDER_DEFAULT, DEFENDER_HARDWARE, DEFENDER_TAGS, calculateDefender } from './defender-pricing.js';
+import { DEFENDER_DEFAULT, DEFENDER_HARDWARE, DEFENDER_TAGS, DEFENDER_PROFILES, calculateDefender, defenderDocumentSummary } from './defender-pricing.js';
 import { clientServiceName, clientServiceScope, clientServiceQuantity, clientServiceModule, catalogServiceName, isInternalRepairService } from './quote-client-copy.js';
 import { isAdmin, isReadOnly, isSuper, session } from './auth.js';
 import { availableTutorialsForRole, teamTutorialStatus } from './tutorials.js';
@@ -1598,48 +1598,40 @@ const defenderNumberInput = (field, label, value, min = 0) =>
 
 export function renderDefenderSummaryHtml(input = {}) {
   const calc = calculateDefender(input);
-  const money = (amount) => fmtAmount(amount, 'UF') + ' UF';
+  const money = (amount, decimals = 4) => Number(amount).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: decimals }) + ' UF';
   const table = [
-    ['Hardware RFID', calc.hardware],
-    ['Tags RFID', calc.tags],
-    ['Implementación', calc.implementation],
-    ['Software por usuario activo (soporte 8×5)', calc.software]
-  ].map(([name, value]) => '<tr><td>' + e(name) + '</td><td class="num">' + e(money(value)) + '</td></tr>').join('');
-  return '<div class="table-wrap"><table class="data-table"><thead><tr><th>Componente</th><th class="num">Valor neto mensual</th></tr></thead>' +
-    '<tbody>' + table + '<tr><td><strong>Total mensual neto</strong></td><td class="num"><strong>' +
-    e(money(calc.monthlyNet)) + '</strong></td></tr><tr><td>Total contrato ' + calc.config.months +
-    ' meses · neto</td><td class="num"><strong>' + e(money(calc.contractNet)) + '</strong></td></tr></tbody></table></div>' +
-    '<p class="muted">Mensual IVA incluido (19%): ' + e(money(calc.monthlyWithVat)) +
-    ' · ' + calc.tagged + ' elementos etiquetados · ' + calc.config.users + ' usuarios activos.</p>' +
-    (calc.config.hardwareMode === 'reference'
-      ? '<p class="muted">Atención: la referencia Las Condes divide el hardware por los meses del contrato, aunque la hoja de parámetros dice UF/mes. La cotización conservará ese modelo solo si se valida comercialmente.</p>'
-      : '<p class="muted">En esta modalidad el hardware se factura mensualmente a su tarifa completa; solo tags e implementación se prorratean.</p>');
+    ['Hardware RFID en arriendo', calc.hardwareReference, calc.hardware],
+    ['Etiquetas RFID', calc.tagsReference, calc.tags],
+    ['Implementación', calc.implementationReference, calc.implementation],
+    ['Software por usuario activo', calc.software * calc.config.months, calc.software]
+  ].map(([name, base, monthly]) => '<tr><td>' + e(name) + '</td><td class="num">' + e(money(base, 2)) + '</td><td class="num">' + e(money(monthly)) + '</td></tr>').join('');
+  return '<div class="table-wrap"><table class="data-table"><thead><tr><th>Componente</th><th class="num">Contrato neto</th><th class="num">Cuota mensual neta</th></tr></thead>' +
+    '<tbody>' + table + '<tr><td><strong>Total</strong></td><td class="num"><strong>' + e(money(calc.contractNet, 2)) +
+    '</strong></td><td class="num"><strong>' + e(money(calc.monthlyNet)) + '</strong></td></tr></tbody></table></div>' +
+    '<p class="muted">Pago inicial: 0 UF · Mensual con IVA: ' + e(money(calc.monthlyWithVat)) +
+    ' · ' + calc.tagged + ' elementos etiquetados · ' + calc.config.users + ' usuarios activos · ' + e(money(calc.software / calc.config.users, 2)) + ' por usuario/mes.</p>' +
+    '<p class="muted">Tarifa del tramo aplicada a todos los usuarios. Los importes mensuales se muestran con hasta cuatro decimales; el contrato se calcula sin redondear cada cuota. Total estimado con dotación constante.</p>';
 }
-
 function renderDefenderCalculator(ui) {
   const c = calculateDefender(ui.defenderDraft || DEFENDER_DEFAULT).config;
-  return '<div class="card"><div class="card-head"><div><h3>TaskFlow Defender · valorización municipal</h3>' +
-    '<p class="muted">Configura dotación, locales y equipamiento. Precios netos en UF. El PDF y Word usan el formato del cotizador actual.</p></div></div>' +
-    '<div class="card-body"><section class="quote-section"><h4>Parámetros del municipio</h4><div class="form-grid">' +
-    defenderNumberInput('users', 'Guardias / usuarios activos', c.users, 1) +
+  const select = (key, label, options) => '<label>' + e(label) + '<select data-defender-field="' + e(key) + '">' +
+    options.map(([value, name]) => '<option value="' + e(value) + '"' + (String(value) === String(c[key]) ? ' selected' : '') + '>' + e(name) + '</option>').join('') + '</select></label>';
+  return '<div class="card"><div class="card-head"><div><h3>TaskFlow Defender · cotizador</h3>' +
+    '<p class="muted">Tarifas diciembre 2026. Sin pago inicial; hardware, etiquetas e implementación distribuidos en el plazo del contrato.</p></div></div>' +
+    '<div class="card-body"><section class="quote-section"><h4>Configuración del cliente</h4><div class="form-grid">' +
+    select('profile', 'Tipo de institución', Object.entries(DEFENDER_PROFILES).map(([key, val]) => [key, val.label])) +
+    select('deployment', 'Modalidad tecnológica', [['saas','SaaS · nube 4R Labs'],['onprem','On-premise · infraestructura cliente']]) +
+    defenderNumberInput('users', 'Usuarios activos estimados', c.users, 1) +
     defenderNumberInput('sites', 'Locales / dependencias', c.sites, 1) +
-    '<label>Duración de contrato<select data-defender-field="months">' +
-    [12,24,36].map((n) => '<option value="' + n + '"' + (c.months === n ? ' selected' : '') + '>' + n + ' meses</option>').join('') +
-    '</select></label><label>Modalidad de hardware<select data-defender-field="hardwareMode">' +
-    '<option value="reference"' + (c.hardwareMode === 'reference' ? ' selected' : '') + '>Referencia Las Condes · prorrateado</option>' +
-    '<option value="monthly"' + (c.hardwareMode === 'monthly' ? ' selected' : '') + '>Arriendo mensual · precio completo</option>' +
-    '</select></label></div></section>' +
-    '<section class="quote-section"><h4>Hardware RFID</h4><div class="form-grid">' +
-    DEFENDER_HARDWARE.map((item) => defenderNumberInput(item.key, item.name, c[item.key])).join('') +
-    '</div></section>' +
-    '<section class="quote-section"><h4>Tags RFID · por tipo de elemento</h4><div class="form-grid">' +
-    DEFENDER_TAGS.map((item) => defenderNumberInput(item.key, item.name, c[item.key])).join('') +
-    '</div></section>' +
-    '<section class="quote-section"><h4>Resumen valorizado</h4><div id="defenderSummaryRoot">' +
-    renderDefenderSummaryHtml(c) + '</div></section>' +
-    '<div class="actions"><button type="button" class="primary-btn" data-action="defender-prepare-quote">Preparar cotización en formato CRM</button></div>' +
-    '<p class="muted">Al preparar la primera cotización de una modalidad, un administrador registra su lista en el catálogo del CRM. No se guarda una oferta hasta confirmar el formulario habitual.</p>' +
-    '</div></div>';
+    select('months', 'Duración del contrato', [12,24,36].map(n => [n,n + ' meses'])) +
+    '<div id="defenderHoursField" ' + (c.deployment !== 'onprem' ? 'hidden' : '') + '>' + defenderNumberInput('onPremHours', 'Horas totales on-premise (1,50 UF/h)', c.onPremHours, 1) + '</div></div></section>' +
+    '<section class="quote-section"><h4>Hardware RFID</h4><p class="muted">Equipamiento sugerido por local. Puedes ajustar cantidades.</p><div class="form-grid">' +
+    DEFENDER_HARDWARE.map(item => defenderNumberInput(item.key, item.name + ' · ' + item.price + ' UF', c[item.key])).join('') +
+    '</div></section><section class="quote-section"><h4>Etiquetas RFID por tipo</h4><p class="muted">Cantidades sugeridas según perfil y dotación, editables.</p><div class="form-grid">' +
+    DEFENDER_TAGS.map(item => defenderNumberInput(item.key, item.name + ' · ' + item.price.toLocaleString('es-CL') + ' UF', c[item.key])).join('') +
+    '</div></section><section class="quote-section"><h4>Resumen valorizado</h4><div id="defenderSummaryRoot">' + renderDefenderSummaryHtml(c) + '</div></section>' +
+    '<div class="actions"><button type="button" class="primary-btn" data-action="defender-prepare-quote">Preparar cotización</button></div>' +
+    '<p class="muted">El administrador registra el catálogo por plazo en el primer uso. Las cotizaciones anteriores se mantienen intactas.</p></div></div>';
 }
 
 export function renderQuotes(ui) {
@@ -1687,9 +1679,10 @@ export function quoteDocHtml(doc) {
   const quotedLines = (doc.lines || []).map((line) => ({
     ...line, description: clientServiceScope(line)
   }));
+  const defender = defenderDocumentSummary(doc);
   const setup = quotedLines.filter((l) => l.periodicity === 'unico');
   const monthly = quotedLines.filter((l) => l.periodicity !== 'unico');
-  const amount = (n) => fmtAmount(n, cur);
+  const amount = (n) => defender && cur === 'UF' ? Number(n || 0).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : fmtAmount(n, cur);
   const scopeHtml = (item) => `<ul class="qd-line-scope">${clientServiceScope(item).split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => `<li>${e(line.replace(/^[-•]\s*/, ''))}</li>`).join('')}</ul>`;
   const moduleTag = item => `<span class="qd-billing-tag qd-module-tag">${e(clientServiceModule(item))}</span>`;
   // Bloques cortos e indivisibles para html2pdf: una tabla HTML larga puede
@@ -1784,7 +1777,7 @@ export function quoteDocHtml(doc) {
         </div>
       </div>
       <section class="qd-proposal-intro">
-        <strong>Propuesta de soluciones TaskFlow</strong>
+        <strong>${defender ? 'Propuesta técnico-comercial TaskFlow Defender' : 'Propuesta de soluciones TaskFlow'}</strong>
         <p>Las capacidades y condiciones que se presentan a continuación corresponden a los servicios seleccionados para su operación.</p>
       </section>
       ${early ? `<section class="qd-commercial"><h3>Acceso Anticipado TaskFlow</h3><p>Piloto: ${e(early.days)} días. Precio piloto: ${amount(early.pilotPrice)}.</p><p>Alcance: ${e(early.scope)}</p><p>Condiciones: ${e(early.conditions)}</p><p>Beneficio posterior: ${e(early.benefit === '40x6' ? '40 % por seis meses' : early.benefit === 'preferential12' ? 'Tarifa preferencial por doce meses' : 'Sin descuento')}</p><p>Los precios siguientes corresponden a contratación posterior opcional.</p></section>` : ''}
@@ -1797,7 +1790,14 @@ export function quoteDocHtml(doc) {
 
       <section class="qd-price-section qd-unified-economics">
         <h3 class="qd-economic-title">Propuesta económica</h3>
-        <p class="qd-economic-caption">Servicios de pago único y suscripción mensual. Los importes de cada modalidad se calculan por separado.</p>
+        <p class="qd-economic-caption">${defender ? 'Sin pago inicial. Cuotas netas en UF, más IVA. Software por usuario activo.' : 'Servicios de pago único y suscripción mensual. Los importes de cada modalidad se calculan por separado.'}</p>
+        ${defender ? `<div class="qd-financial-group"><h4>Resumen Defender · cuota mensual neta</h4>
+          <table class="qd-table"><thead><tr><th>Componente</th><th class="num">UF/mes</th></tr></thead><tbody>
+          ${defender.groups.map(g => `<tr><td>${e(g.name)}</td><td class="num">${amount(g.monthly)}</td></tr>`).join('')}
+          <tr><td><strong>Total mensual neto</strong></td><td class="num"><strong>${amount(defender.monthly)}</strong></td></tr>
+          <tr><td>Total contrato neto</td><td class="num">${fmtAmount(defender.contract, cur)}</td></tr></tbody></table>
+          ${defender.ufValue > 0 ? `<p>CLP referencial: ${fmtAmount(defender.monthly * defender.ufValue, 'CLP')} al mes · ${fmtAmount(defender.contract * defender.ufValue, 'CLP')} contrato (UF de referencia: ${fmtAmount(defender.ufValue, 'CLP')} CLP).</p>` : ''}
+          </div>` : ''}
         ${financialGroups.length ? financialGroups.map((group, i) => `<div class="qd-financial-group">
           ${i ? '<div class="qd-financial-continued">Detalle de servicios (continuación)</div>' : ''}
           ${financialTable(group)}
