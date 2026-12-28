@@ -277,6 +277,6 @@ begin
     'contract', jsonb_build_object('net', v_contract, 'iva', v_iva, 'total', v_contract + v_iva)
   );
 end;
-$function$
+$function$;
 
 COMMIT;
