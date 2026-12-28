@@ -31,4 +31,5 @@ BEGIN
   -- Legacy calculation still rounds the line to two decimals.
   result := internal.quote_compute('UF',.19,12,'[{"ref":"x","code":"GE_BASE","periodicity":"mensual","quantity":1,"unit_price":0.333333}]','[]');
   IF (result->'monthly'->>'net')::numeric <> .33 THEN RAISE EXCEPTION 'Legacy precision changed'; END IF;
-END $test$;
+END;
+$test$;
