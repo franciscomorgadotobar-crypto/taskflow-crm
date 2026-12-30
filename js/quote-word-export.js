@@ -241,7 +241,7 @@ export async function createQuoteWordBlob(rawDoc, lib) {
         ...(t.subtotal ? [new TableRow({ cantSplit: true, children: t.subtotal.map((x, i) => cell(x, { strong: true, right: i > 0, fill: SKY })) })] : [])]
     });
     const bullets = (xs) => xs.map((x) => p('• ' + (Array.isArray(x) ? x[0] + ': ' + x[1] : x)));
-    const uf = (n) => 'UF ' + Number(n || 0).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const uf = d.money;
     const clp = (n) => d.ufValue > 0 ? fmtAmount(Math.round(n * d.ufValue), 'CLP') : '';
     const wide = (n) => n === 5 ? [4000, 1300, 1600, 1600, 1700] : [4600, 1700, 1700, 2100].slice(0, n);
     put(p(d.title));
@@ -257,7 +257,7 @@ export async function createQuoteWordBlob(rawDoc, lib) {
     put(subheading(d.single ? 'Resumen del contrato' : 'Resumen de la cuota mensual'));
     const money = d.ufValue > 0;
     const row = (name, n) => [name, uf(n), ...(money ? [clp(n)] : [])];
-    put(grid({ head: ['Valores netos', d.single ? 'UF' : 'UF al mes', ...(money ? [d.single ? 'CLP' : 'CLP al mes'] : [])],
+    put(grid({ head: ['Valores netos', d.single ? d.unit : d.unit + ' al mes', ...(money ? [d.single ? 'CLP' : 'CLP al mes'] : [])],
       rows: d.groups.map((g) => row(g.letter + '. ' + g.name, d.single ? g.total : g.monthly)),
       subtotal: row(d.hidden ? 'Total del contrato' : d.single ? 'Pago único del contrato' : 'Cuota mensual', d.single ? d.net : d.monthly) }, [5000, 2300, 2900]));
     put(p(d.single ? 'Con IVA: ' + uf(d.total) + '.' : 'Total del contrato de ' + d.months + ' meses, valor neto: ' + uf(d.net) + (money ? ' (' + clp(d.net) + ')' : '') + '. Con IVA: ' + uf(d.monthlyVat) + ' al mes y ' + uf(d.total) + ' por el contrato.'));

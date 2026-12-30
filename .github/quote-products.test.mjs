@@ -63,3 +63,14 @@ for (const [doc, first] of [[defender({ product: { listNotice: true } }), 'Hardw
   assert.ok(!quoteDocHtml({ ...doc, productConfig: { ...doc.productConfig, listNotice: false } }).includes(NOTICE));
   assert.ok(!quoteDocHtml({ ...doc, totals: { ...doc.totals, monthly: { ...doc.totals.monthly, discount: 1 } } }).includes(NOTICE));
 }
+
+// Defender en pesos: los mismos conceptos, sin montos en UF; la UF solo aparece como referencia del cálculo.
+for (const billing of ['mensual', 'unico']) {
+  const doc = defender({ currency: 'CLP', billing });
+  const text = quoteDocHtml(doc).replace(/<[^>]+>/g, ' ');
+  assert.ok(text.includes('$73.728.000'), 'neto en pesos'); // 1.843,20 UF × 40.000
+  assert.ok(!/UF \d|UF por|Total UF|UF al mes|en UF|undefined|NaN/.test(text), text.match(/.{30}(UF \d|UF por|Total UF|UF al mes|en UF|undefined|NaN).{20}/)?.[0]);
+  assert.match(text, /expresados en pesos chilenos\. Se calcularon con la UF del 24 dic 2026 \(\$40\.000,00\)/);
+  if (billing === 'mensual') assert.ok(text.includes('$6.144.000'));
+}
+assert.ok(quoteDocHtml(defender()).includes('expresados en UF'));

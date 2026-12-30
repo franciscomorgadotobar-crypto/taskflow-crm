@@ -15,7 +15,7 @@ import {
 } from './quote-products.js';
 import {
   askQuote, defenderCells, defenderDetailHtml, defenderScopeHtml, lineByCode, quoteCatalogServiceInfoHtml,
-  quoteDiscountFieldsHtml, quoteNeedsHtml, quoteOptionalsHtml, quoteOtherDiscountsHtml, quoteSummaryHtml, sellerContact, softwareTiers
+  quoteDiscountFieldsHtml, quoteNeedsHtml, quoteOptionalsHtml, quoteOtherDiscountsHtml, quoteSummaryHtml, sellerContact, defenderInCurrency, softwareTiers
 } from './quote-ui.js';
 import { fitQuoteDoc, paginateQuoteDoc, quoteDocHtml, quoteNotes } from './quote-document.js';
 import { writeOptionalQuoteData } from './quote-optionals.js';
@@ -260,7 +260,7 @@ function drawExtras() {
   syncDiscountInputs();
 }
 
-const defenderBase = (item) => (!b.dropKept && b.kept.get(item.id)?.price) || defenderBasePrice(item);
+const defenderBase = (item) => (!b.dropKept && b.kept.get(item.id)?.price) || defenderInCurrency(defenderBasePrice(item), b.priceListId, b.currency, b.ufValue);
 function defenderNumbers() {
   const bases = {};
   const rows = itemsOfPriceList(b.priceListId).filter((x) => isDefenderCode(x.code)).map((x) => {
@@ -430,7 +430,10 @@ export const quoteEditorActions = {
     if (!code && extra) setLine(extra, 0);
     changed({ redraw: true });
   },
-  'quote-config': (field, btn) => { b.def[field] = field === 'install' ? btn.dataset.value === '1' : btn.dataset.value; showConditions(); changed({ redraw: true }); },
+  'quote-config': (field, btn) => {
+    if (field === 'currency') { $('quoteCurrency').value = btn.dataset.value; return void setCurrency(btn.dataset.value); }
+    b.def[field] = field === 'install' ? btn.dataset.value === '1' : btn.dataset.value; showConditions(); changed({ redraw: true });
+  },
   'quote-months': (n) => { $('quoteContractMonths').value = n; setMonths(Number(n)); },
   'quote-current-prices': () => { b.dropKept = true; changed({ redraw: true }); },
   'add-quote-line': addService,
@@ -444,6 +447,14 @@ export const quoteEditorActions = {
   'quote-editor-close': closeEditor
 };
 
+function setCurrency(currency) {
+  if (currency === b.currency) return;
+  b.currency = currency;
+  b.dropKept = true;
+  if (b.currency !== 'USD') { b.absorbIva = false; $('quoteAbsorbIva').checked = false; }
+  changed({ redraw: true });
+  loadRates();
+}
 function setMonths(n) {
   const months = Math.min(120, Math.max(1, Math.round(n) || 1));
   // Un descuento que duraba todo el contrato sigue durando todo el contrato.
@@ -532,11 +543,7 @@ export function handleQuoteInput(ev) {
     }
     case 'quoteCurrency':
       if (!commit) return;
-      b.currency = el.value;
-      b.dropKept = true;
-      if (b.currency !== 'USD') { b.absorbIva = false; $('quoteAbsorbIva').checked = false; }
-      changed({ redraw: true });
-      return loadRates();
+      return setCurrency(el.value);
     case 'quoteAbsorbIva': b.absorbIva = el.checked; b.dropKept = true; return changed({ redraw: true });
     case 'quoteListNotice': if (el.checked) b.productConfig.listNotice = true; else delete b.productConfig.listNotice; b.touched = true; return;
     case 'quoteEarlyOn': $('quoteEarlyFields').hidden = !el.checked; return;
@@ -637,7 +644,7 @@ function draftDocument() {
     ufValue: p.ufValue, ufDate: p.ufDate, quoteDate: p.quoteDate, validUntil: p.validUntil, contractMonths: p.contractMonths,
     paymentMethod: p.paymentMethod, paymentTerms: p.paymentTerms, notes: p.notes, optionalItems: p.optionalPriced, client: p.client,
     issuer: (sameList && p.source.issuer?.rut && p.source.issuer) || list?.issuerProfile || {}, commercialInfo: (sameList && p.source.commercialInfo?.length && p.source.commercialInfo) || list?.commercialInfo || [],
-    softwareTiers: softwareTiers(p.priceListId),
+    softwareTiers: softwareTiers(p.priceListId, p.currency, p.ufValue),
     lines: (p.calc.items || []).map((x) => {
       const line = p.calc.lines.find((l) => l.ref === x.ref) || {};
       return { code: x.code, name: x.name, description: x.description || getPriceListItem(x.price_list_item_id)?.description || '', category: getPriceListItem(x.price_list_item_id)?.category || '',

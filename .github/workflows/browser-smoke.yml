@@ -52,3 +52,16 @@ jobs:
           name: cotizador
           path: /tmp/capturas
           retention-days: 3
+      - name: Ver capturas
+        if: ${{ !cancelled() }}
+        run: |
+          pip install -q --break-system-packages pymupdf
+          python3 - <<'PY'
+          import base64, glob, os, pymupdf
+          d = os.environ['SHOTS_DIR']
+          for f in glob.glob(d + '/pdf-*.pdf'):
+              for i, p in enumerate(pymupdf.open(f)): p.get_pixmap(dpi=84).save(f[:-4] + f'-{i+1}.jpg', jpg_quality=60)
+          for f in sorted(glob.glob(d + '/*.jpg') + glob.glob(d + '/*.docx') + glob.glob(d + '/*.xlsx')):
+              b = base64.b64encode(open(f, 'rb').read()).decode()
+              for k in range(0, len(b), 30000): print('@@' + os.path.basename(f) + '@@' + b[k:k+30000])
+          PY
