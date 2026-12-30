@@ -1,5 +1,6 @@
 /** PDF de la cotización: una captura por hoja A4, con la misma composición que se ve en pantalla. */
 import { A4, paginateQuoteDoc, quoteDocHtml } from './quote-document.js';
+import { quoteTitle } from './quote-products.js';
 
 const SOURCE = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
 
@@ -15,9 +16,7 @@ async function ensureHtml2Pdf() {
   return window.html2pdf;
 }
 
-const safe = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '');
-export const quoteFilename = (doc, extension) =>
-  `${safe(doc.number) || 'cotizacion'}${doc.version > 1 ? `-v${doc.version}` : ''}-${safe(doc.client?.company) || 'cliente'}.${extension}`;
+export const quoteFilename = (doc, extension) => `${quoteTitle(doc)}.${extension}`;
 
 async function loadImages(root) {
   const urls = [...root.querySelectorAll('.d-foto')].map((x) => (x.getAttribute('style').match(/url\('([^']+)'\)/) || [])[1]).filter(Boolean);
@@ -78,5 +77,6 @@ export async function buildQuotePdf(doc) {
 
 export async function downloadQuotePdf(doc) {
   const { pdf } = await buildQuotePdf(doc);
+  pdf.setProperties({ title: quoteTitle(doc) });
   await pdf.save(quoteFilename(doc, 'pdf'));
 }

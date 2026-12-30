@@ -3,6 +3,7 @@ import { clientServiceName, clientServiceScope, clientServiceModule, catalogServ
 import { readOptionalQuoteData } from './quote-optionals.js';
 import { QUOTE_IMPLEMENTATION_STEPS } from './quote-implementation.js';
 import { quoteDiscountComparison, quoteDiscountPercent } from './quote-commercial-pricing.js';
+import { quoteTitle } from './quote-products.js';
 import { fmtAmount, fmtDate } from './utils.js';
 
 // Biblioteca DOCX real: el archivo es editable en Microsoft Word, no HTML .doc.
@@ -292,11 +293,7 @@ export async function createQuoteWordBlob(rawDoc, lib) {
 
 export async function downloadQuoteWord(doc, lib) {
   const blob = await createQuoteWordBlob(doc, lib);
-  const safe = (part) => String(part || '').normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '');
-  const filename = (safe(doc.number) || 'cotizacion')
-    + (doc.version > 1 ? '-v' + doc.version : '')
-    + '-' + (safe(doc.client?.company) || 'cliente') + '.docx';
+  const filename = `${quoteTitle(doc)}.docx`;
   const link = document.createElement('a');
   const url = URL.createObjectURL(blob);
   link.href = url;

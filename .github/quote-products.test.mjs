@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { defenderBasePrice, defenderConfigOf, defenderLineBase, defenderListPrice, defenderQuantity, defenderTier, defenderTotals, isSimpleDiscount, newDefenderConfig, productOfList, resizeDefender, setSimpleDiscount, simpleDiscount } from '../js/quote-products.js';
+import { defenderBasePrice, defenderConfigOf, defenderLineBase, defenderListPrice, defenderQuantity, defenderTier, defenderTotals, isSimpleDiscount, newDefenderConfig, productOfList, quoteTitle, resizeDefender, setSimpleDiscount, simpleDiscount } from '../js/quote-products.js';
 import { DEFENDER_PRICES, defender } from './quote-fixtures.mjs';
 
 const near = (a, b, d = 0.005) => assert.ok(Math.abs(a - b) < d, `${a} no es ${b}`);
@@ -35,3 +35,10 @@ assert.equal(simpleDiscount(set, 'monthly_total', 12), 20);
 assert.ok(set.includes(other)); assert.equal(set.filter((d) => isSimpleDiscount(d, 'monthly_total', 12)).length, 1);
 assert.deepEqual(setSimpleDiscount(set, 'monthly_total', 12, 0), [other]);
 console.log('QUOTE PRODUCTS PASS');
+
+// Título de las descargas.
+const title = (number, product, company, version = 1) => quoteTitle({ number, product, version, client: { company } });
+assert.equal(title('P-202612-0012', 'defender', 'Ilustre Municipalidad de Ciudad Ficticia'), 'P12 Taskflow Defender - Ciudad Ficticia');
+assert.equal(title('P-202612-0100', 'ots', 'Climatización Ñandú S.A.', 3), 'P100 Taskflow - Climatización Ñandú S.A. v3');
+assert.equal(title('P-202612-0005', 'neoff', 'Uno/Dos: "Tres"'), 'P5 Neoff - Uno Dos Tres');
+assert.equal(title('', undefined, ''), 'Cotización Taskflow - Cliente');
