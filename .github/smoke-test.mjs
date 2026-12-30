@@ -138,12 +138,17 @@ try {
     const fits = async (selector) => page.evaluate((sel) => {
       const root = document.querySelector(sel);
       const edge = root.getBoundingClientRect();
-      return [...root.querySelectorAll('button,input,select,b,h3,td,small')].filter((x) => x.offsetParent && !x.closest('.quote-doc')).filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && (r.right > edge.right + 2 || r.left < edge.left - 2); })
+      return [...root.querySelectorAll('button,input,select,b,h3,td,small')].filter((x) => x.offsetParent && !x.closest('.quote-doc') && !(x.closest('details:not([open])') && !x.closest('summary'))).filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && (r.right > edge.right + 2 || r.left < edge.left - 2); })
         .map((x) => `${x.tagName}.${x.className} ${x.textContent.slice(0, 30)}`).slice(0, 5);
     }, selector);
     const act = async (action, id = '', extra = {}) => { await page.evaluate(([a, i, e]) => { const x = document.createElement('button'); x.dataset.action = a; x.dataset.id = i; Object.assign(x.dataset, e); document.body.append(x); x.click(); x.remove(); }, [action, id, extra]); await page.waitForTimeout(700); };
     const problems = [];
-    const check = async (name, selector) => { const bad = await fits(selector); if (bad.length) problems.push(name + ': ' + bad.join(' | ')); };
+    const check = async (name, selector) => {
+      const bad = await fits(selector); if (bad.length) problems.push(name + ': ' + bad.join(' | '));
+      // Los menús abiertos quedan enteros dentro de la pantalla.
+      const menus = await page.evaluate((sel) => [...document.querySelectorAll(sel + ' .qz-menu')].filter((m) => { m.open = true; const r = m.querySelector('.qz-menu-list').getBoundingClientRect(); m.open = false; return r.left < 0 || r.right > innerWidth; }).map((m) => m.textContent.slice(0, 20)), selector);
+      if (menus.length) problems.push(name + ' menú fuera de pantalla: ' + menus.join(' | '));
+    };
 
     // Desde aquí, la aplicación real: se navega con sus propios botones.
     await page.evaluate(() => document.querySelector('.nav-item[data-view="quotes"]').click()); await page.waitForTimeout(500);

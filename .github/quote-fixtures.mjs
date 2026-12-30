@@ -22,7 +22,7 @@ const base = { number: 'P-202612-9001', version: 1, status: 'borrador', currency
 
 const otsLines = [line('GE_BASE', 'Gestión Externa Plan Base', 'mensual', 1, 0.7, 0.35), line('GE_APP', 'Gestión Externa Usuario App', 'mensual', 20, 0.75, 0.35),
   line('INV_BASICO', 'Inventario Plan Básico', 'mensual', 1, 2.8, 0.35), line('CFG_ADV', 'Configuración Avanzada (Hora)', 'unico', 4, 2, 1)];
-export const packs = (n) => Array.from({ length: n }, (_, i) => ({ code: 'PACK_INV_' + (i + 1), name: `Pack de ítems de inventario ${i + 1}`, description: 'Capacidad adicional para ítems de inventario', quantity: 1,
+export const packs = (n) => Array.from({ length: n }, (_, i) => ({ code: 'PACK_INV_' + (i + 1), priceListItemId: 'i-PACK_INV_500', name: `Pack de ítems de inventario ${i + 1}`, description: 'Capacidad adicional para ítems de inventario', quantity: 1,
   unitPrice: 0.35 + i * 0.3, total: r2((0.35 + i * 0.3) * 1.19), periodicity: 'mensual', includesIva: false }));
 
 export const ots = { ...base, product: 'ots', lines: otsLines, optionalItems: packs(4), totals: totals(otsLines, 12, { change: 6 }) };

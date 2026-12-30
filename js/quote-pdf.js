@@ -57,9 +57,9 @@ export async function buildQuotePdf(doc) {
         // en un teléfono la hoja no salga desplazada ni recortada.
         Object.assign(overlay.style, { position: 'fixed', left: '0', top: '0', right: 'auto', bottom: 'auto', width: `${A4.width}px`, height: `${A4.height}px`, margin: '0', padding: '0', border: '0', overflow: 'visible', pointerEvents: 'none' });
         Object.assign(capture.style, { position: 'absolute', left: '0', top: '0', right: 'auto', bottom: 'auto', margin: '0', padding: '0', border: '0', width: `${A4.width}px`, minWidth: `${A4.width}px`, maxWidth: `${A4.width}px`, height: `${A4.height}px`, overflow: 'hidden', transform: 'none' });
+        const height = (xs) => [...xs].reduce((n, x) => n + x.offsetHeight, 0);
+        drift = Math.max(drift, Math.abs(height(capture.querySelectorAll('.hoja > *')) - height(page.children)));
         await worker.set({ html2canvas: { ...canvasOptions, x: 0, y: 0, width: A4.width, height: A4.height } }).toCanvas();
-        const height = (x) => [...x.querySelectorAll('.hoja > *')].reduce((n, y) => n + y.offsetHeight, 0);
-        drift = Math.max(drift, Math.abs(height(capture) - [...page.children].reduce((n, y) => n + y.offsetHeight, 0)));
         const canvas = await worker.get('canvas');
         if (!canvas?.width || !canvas?.height) throw new Error('No se pudo capturar una hoja de la cotización.');
         if (!pdf) {

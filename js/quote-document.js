@@ -392,7 +392,8 @@ export function paginateQuoteDoc(root) {
     const shell = () => { const x = sec.cloneNode(false); main.append(x); return x; };
     const fresh = () => { open(head(sec, started)); return shell(); };
     const atTop = () => pages.length > 1 && !main.children.length;
-    if (sec.hasAttribute('data-page') && (main.children.length || pages.length === 1)) open(head(sec, false));
+    // Parte en hoja nueva, salvo que la actual esté casi vacía.
+    if (sec.hasAttribute('data-page') && (pages.length === 1 || (main.children.length && used() > A4.height * 0.45))) open(head(sec, false));
     else if (sec.hasAttribute('data-keep') && main.children.length) {
       main.append(sec);
       if (fits()) return;

@@ -102,7 +102,7 @@ export function renderQuotes(ui) {
       <b>${e(PRODUCTS[id].name)}<i>${count(id)}</i></b><span>${e(PRODUCTS[id].hint)}</span></button>`).join('')}</div>
     <section class="qz-box">
       <div class="qz-bar"><div class="qz-subs" role="tablist" aria-label="${e(p.name)}">
-          <button type="button" role="tab" data-action="quotes-view-list" aria-selected="${!lists}">Cotizaciones ${e(p.name)}</button>
+          <button type="button" role="tab" data-action="quotes-view-list" aria-selected="${!lists}">Cotizaciones<span> ${e(p.name)}</span></button>
           <button type="button" role="tab" data-action="quotes-view-lists" aria-selected="${lists}">Listas de precios</button></div>
         ${priceLists.length && !isReadOnly() ? btn('new-quote', `Nueva cotización ${e(p.name)}`, { cls: 'primary-btn', attrs: `data-product="${product}"` }) : ''}</div>
       ${body}</section></div>`;
