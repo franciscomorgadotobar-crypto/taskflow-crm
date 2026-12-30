@@ -53,3 +53,13 @@ for (const billing of ['mensual', 'unico']) {
   assert.ok(text.includes('1.843,20'));
   assert.match(quoteDocHtml(defender({ billing })), /Forma de pago/);
 }
+
+// Aviso de precios de lista: va antes de los precios y desaparece si hay un descuento.
+const { otsSmall, ots } = await import('./quote-fixtures.mjs');
+const NOTICE = 'precios de lista, sin descuentos aplicados';
+for (const [doc, first] of [[defender({ product: { listNotice: true } }), 'Hardware en arriendo</h3>'], [{ ...otsSmall, productConfig: { listNotice: true } }, '<table class="d-ots"']]) {
+  const html = quoteDocHtml(doc);
+  assert.ok(html.includes(NOTICE) && html.indexOf(NOTICE) < html.indexOf(first), first);
+  assert.ok(!quoteDocHtml({ ...doc, productConfig: { ...doc.productConfig, listNotice: false } }).includes(NOTICE));
+  assert.ok(!quoteDocHtml({ ...doc, totals: { ...doc.totals, monthly: { ...doc.totals.monthly, discount: 1 } } }).includes(NOTICE));
+}

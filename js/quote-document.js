@@ -49,6 +49,11 @@ const HARDWARE_WORDS = { DEF_HW_TUNNEL: ['túnel RFID', 'túneles RFID'], DEF_HW
   DEF_HW_PORTABLE: ['lector portátil', 'lectores portátiles'], DEF_HW_PRINTER: ['impresora RFID', 'impresoras RFID'],
   DEF_HW_UPS: ['UPS', 'UPS'], DEF_HW_ROUTER: ['router de respaldo', 'routers de respaldo'] };
 
+/** Aviso opcional sobre los precios. Con un descuento aplicado no se muestra, porque dejaría de ser cierto. */
+export const LIST_NOTICE = ['Marco de referencia', 'Esta cotización considera precios de lista, sin descuentos aplicados.'];
+export const hasListNotice = (doc) => doc?.productConfig?.listNotice === true && !['monthly', 'setup'].some((k) => Number(doc.totals?.[k]?.discount) > 0);
+const listNotice = (doc) => (hasListNotice(doc) ? `<p class="d-obj d-aviso"><b>${LIST_NOTICE[0]}</b>${LIST_NOTICE[1]}</p>` : '');
+
 export const isDefenderDoc = (doc) => (doc?.lines || []).some((x) => isDefenderCode(x.code));
 
 export function defenderDocModel(doc) {
@@ -247,7 +252,7 @@ function defenderDoc(doc) {
     section(`Beneficios para ${m.target}`, checks(m.benefits, 'd-dos d-ben'), { number: 3, page: true }),
     section('Supuestos de la cotización', `<p class="d-p">Esta cotización se preparó con los siguientes supuestos. Si alguno cambia, los valores se ajustan.</p>
       <table class="d-def d-sup" data-split><tbody>${m.assumptions.map(([a, b]) => `<tr><td><b>${e(a)}</b></td><td>${e(b)}</td></tr>`).join('')}</tbody></table>`, { number: 4 }),
-    section('Cotización', `<p class="d-p">${e(m.intro)}</p>${m.groups.map(table).join('')}${summary}`, { number: 5, page: true, cls: 'd-junto' }),
+    section('Cotización', `${listNotice(doc)}<p class="d-p">${e(m.intro)}</p>${m.groups.map(table).join('')}${summary}`, { number: 5, page: true, cls: 'd-junto' }),
     extras,
     section('Condiciones comerciales', checks(m.conditions, 'd-lista'), { number: 6 }),
     closing(doc, 'Quedamos a disposición para resolver dudas, ajustar los supuestos o coordinar una demostración de TaskFlow Defender.', 'TaskFlow Defender')
@@ -308,7 +313,7 @@ function servicesDoc(doc) {
       : { label: 'Valor total del contrato', main: total, detail: `Pago único, IVA incluido. Contrato de ${months} meses.` }),
     early ? section('Acceso Anticipado TaskFlow', `<p class="d-p">Piloto de ${e(early.days)} días, con un precio de ${fmtCurrency(early.pilotPrice, cur)}. Los precios siguientes corresponden a la contratación posterior, que es opcional.</p>
       ${checks([['Alcance', early.scope], ['Condiciones', early.conditions], ['Beneficio posterior', early.benefit === '40x6' ? '40% por seis meses' : early.benefit === 'preferential12' ? 'Tarifa preferencial por doce meses' : 'Sin descuento']].filter((x) => x[1]), 'd-dos d-ben')}`, { keep: true }) : '',
-    section('Propuesta económica', lines.length ? table : '<p>No se han seleccionado servicios.</p>'),
+    section('Propuesta económica', lines.length ? listNotice(doc) + table : '<p>No se han seleccionado servicios.</p>'),
     values,
     doc.commercialInfo?.length ? section('Incluidos', checks(doc.commercialInfo.filter(Boolean)), { keep: true }) : '',
     optionalSection(doc),

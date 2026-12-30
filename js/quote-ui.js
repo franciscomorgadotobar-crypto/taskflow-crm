@@ -6,6 +6,7 @@ import { DISCOUNT_KINDS, PAYMENT_METHODS, PAYMENT_TERMS, QUOTE_STATUS_LABEL } fr
 import { canEditLeadLocally, getLead } from './store.js';
 import { isAdmin, isReadOnly, session } from './auth.js';
 import { clientServiceName, clientServiceScope } from './quote-client-copy.js';
+import { hasListNotice } from './quote-document.js';
 import {
   getPriceList, itemsOfPriceList, productOfQuote, quoteFamilyKey, quoteGroupsOf, state as quoteState, versionsOf
 } from './quotes.js';
@@ -189,6 +190,7 @@ export function quoteViewHtml(q, documentHtml) {
     ['Vendedor', e(q.sellerName || q.owner || '')],
     ...(defender && q.productConfig?.payment === 'hide' ? [['Forma de pago', 'No se incluye en el documento']]
       : [['Forma de pago', e(label(PAYMENT_METHODS, q.paymentMethod))], ['Condición', e(label(PAYMENT_TERMS, q.paymentTerms))]]),
+    ...(hasListNotice(q) ? [['Aviso en el documento', 'Precios de lista, sin descuentos']] : []),
     ...(defender ? [['Plazo de entrega', e(q.productConfig?.delivery || '') || (q.productConfig?.billing ? '<span class="qz-malo">Falta definirlo</span>' : '')]] : []),
     ...(q.status === 'aceptada' ? [['Medio de aceptación', e(ACCEPTANCE[q.acceptanceMethod] || '')], ['Nota de aceptación', e(q.acceptanceNotes || '')]] : []),
     ['Actualizada', e(fmtDateTime(q.updatedAt))]
@@ -400,7 +402,8 @@ const EDITOR = `<form id="quoteForm" class="modal-card wide" novalidate>
       <div id="quoteEarlyFields" class="qz-grid" hidden><label>Días del piloto<input id="quoteEarlyDays" type="number" min="0"></label><label>Precio del piloto<input id="quoteEarlyPilotPrice" type="number" min="0" step="any"></label>
         <label>Beneficio posterior<select id="quoteEarlyBenefit"><option value="40x6">40% por seis meses</option><option value="preferential12">Tarifa preferencial por doce meses</option><option value="none">Sin descuento</option></select></label>
         <label>Alcance<textarea id="quoteEarlyScope" rows="2"></textarea></label><label>Condiciones<textarea id="quoteEarlyConditions" rows="2"></textarea></label></div></details></section>
-  </div><aside class="qz-summary"><div id="quoteSummaryRoot"></div><p id="quoteFormError" class="qz-malo" role="status"></p>
+  </div><aside class="qz-summary"><div id="quoteSummaryRoot"></div>
+    <label class="qz-check qz-aviso"><input id="quoteListNotice" type="checkbox"><span>Avisar que son precios de lista, sin descuentos<small id="quoteListNoticeHint"></small></span></label><p id="quoteFormError" class="qz-malo" role="status"></p>
     <button type="submit" class="primary-btn" id="quoteSubmitBtn">Guardar</button>
     <button type="button" class="ghost-btn" data-action="quote-builder-preview">Vista previa</button>
     <button type="button" class="ghost-btn" data-action="quote-editor-close">Cancelar</button></aside></div></form>`;

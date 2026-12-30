@@ -55,15 +55,15 @@ try {
   const sheet = await (await JSZip.loadAsync(excel.bytes)).file('xl/worksheets/sheet1.xml').async('string');
   assert.ok(sheet.includes('<f>') && /153\.6/.test(sheet), 'El Excel no trae fórmulas o la cuota no calza');
   assert.equal(word.name, 'P9010 Taskflow Defender - Municipalidad Ficticia · Seguridad Municipal.docx');
-  // Sin forma de pago: ni el Word ni el Excel la mencionan.
+  // Sin forma de pago y con aviso de precios de lista, en el Word y en el Excel.
   const noPay = await page.evaluate(async () => {
     const { scenarios } = await import('/.github/quote-fixtures.mjs');
-    const book = (await import('./js/quote-defender-excel.js')).defenderWorkbook(scenarios.defenderSinPago, window.XLSX);
-    const blob = await (await import('./js/quote-word-export.js')).createQuoteWordBlob(scenarios.defenderSinPago);
+    const book = (await import('./js/quote-defender-excel.js')).defenderWorkbook(scenarios.defenderAviso, window.XLSX);
+    const blob = await (await import('./js/quote-word-export.js')).createQuoteWordBlob(scenarios.defenderAviso);
     return { sheet: JSON.stringify(book.Sheets['Cotización']), word: Array.from(new Uint8Array(await blob.arrayBuffer())) };
   });
   const noPayWord = (await (await JSZip.loadAsync(Buffer.from(noPay.word))).file('word/document.xml').async('string')).replace(/<[^>]+>/g, ' ');
-  for (const text of [noPay.sheet, noPayWord]) { assert.ok(text.includes('Total del contrato')); assert.ok(!/pago|cuota/i.test(text), text.match(/.{0,60}(pago|cuota).{0,20}/i)?.[0]); }
+  for (const text of [noPay.sheet, noPayWord]) { assert.ok(text.includes('Total del contrato')); assert.ok(text.includes('precios de lista, sin descuentos aplicados')); assert.ok(!/pago|cuota/i.test(text), text.match(/.{0,60}(pago|cuota).{0,20}/i)?.[0]); }
   const pdf = await get(() => page.evaluate(async () => { const { scenarios } = await import('/.github/quote-fixtures.mjs'); await (await import('./js/quote-pdf.js')).downloadQuotePdf(scenarios.defender); }));
   assert.equal(pdf.name, 'P9010 Taskflow Defender - Municipalidad Ficticia · Seguridad Municipal.pdf');
   assert.ok(pdf.bytes.subarray(0, 5).equals(Buffer.from('%PDF-')) && pdf.bytes.includes('/Title'), 'El PDF descargado no lleva título');
