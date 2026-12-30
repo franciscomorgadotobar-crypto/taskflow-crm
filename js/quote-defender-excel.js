@@ -8,8 +8,9 @@ import { fmtDate } from './utils.js';
 export function defenderWorkbook(doc, XLSX) {
   const m = defenderDocModel(doc);
   const text = (v) => ({ t: 's', v: String(v ?? '') });
+  const Z = m.unit === 'CLP' ? '#,##0' : '#,##0.00';
   const num = (v, z = '#,##0.00') => ({ t: 'n', v: Number(v) || 0, z });
-  const calc = (f, v, z = '#,##0.00') => ({ t: 'n', f, v: Number(v) || 0, z });
+  const calc = (f, v, z = Z) => ({ t: 'n', f, v: Number(v) || 0, z });
   const write = (rows, widths) => {
     const sheet = {};
     let cols = 0;
@@ -22,11 +23,11 @@ export function defenderWorkbook(doc, XLSX) {
   // Parámetros: lo que se puede cambiar. La hoja Cotización se recalcula desde aquí.
   const params = [[text('Parámetros de la cotización')], [],
     [text('Usuarios activos'), num(m.config.users, '#,##0')], [text('Locales'), num(m.config.sites, '#,##0')], [text('Meses de contrato'), num(m.months, '0')],
-    [text('Valor UF en pesos'), num(m.ufValue)], [text('Fecha de la UF'), text(doc.ufDate ? fmtDate(doc.ufDate) : '')], [text('IVA'), num(0.19, '0%')], [],
-    [text('Código'), text('Concepto'), text('Cantidad'), text('Valor unitario UF')]];
+    [text('Valor UF en pesos'), num(doc.ufValue)], [text('Fecha de la UF'), text(doc.ufDate ? fmtDate(doc.ufDate) : '')], [text('IVA'), num(0.19, '0%')], [],
+    [text('Código'), text('Concepto'), text('Cantidad'), text(`Valor unitario ${m.unit}`)]];
   const at = {};
   for (const g of m.groups) for (const x of g.lines) {
-    params.push([text(x.code), text(x.name), num(x.quantity, '#,##0'), num(x.base, '#,##0.00####')]);
+    params.push([text(x.code), text(x.name), num(x.quantity, '#,##0'), num(x.base, m.unit === 'CLP' ? Z : '#,##0.00####')]);
     at[x.code] = params.length;
   }
   const M = 'Parámetros!$B$5';
@@ -38,11 +39,11 @@ export function defenderWorkbook(doc, XLSX) {
   const subtotals = [];
   for (const g of m.groups) {
     const sw = g.key === 'SW';
-    rows.push([text(`${g.letter} · ${g.name}`), text(sw ? 'Usuarios' : 'Cantidad'), text(sw ? 'UF por usuario al mes' : 'Valor unitario UF'), text('Total contrato UF'), ...(m.single ? [] : [text('Cuota mensual UF')])]);
+    rows.push([text(`${g.letter} · ${g.name}`), text(sw ? 'Usuarios' : 'Cantidad'), text(sw ? `${m.unit} por usuario al mes` : `Valor unitario ${m.unit}`), text(`Total contrato ${m.unit}`), ...(m.single ? [] : [text(`Cuota mensual ${m.unit}`)])]);
     const first = rows.length + 1;
     for (const x of g.lines) {
       const r = rows.length + 1;
-      rows.push([text(x.name), calc(`Parámetros!C${at[x.code]}`, x.quantity, '#,##0'), calc(`Parámetros!D${at[x.code]}`, x.base, '#,##0.00####'),
+      rows.push([text(x.name), calc(`Parámetros!C${at[x.code]}`, x.quantity, '#,##0'), calc(`Parámetros!D${at[x.code]}`, x.base, m.unit === 'CLP' ? Z : '#,##0.00####'),
         calc(`B${r}*C${r}${sw ? `*${M}` : ''}`, x.total), ...(m.single ? [] : [calc(`D${r}/${M}`, x.monthly)])]);
     }
     const last = rows.length;
@@ -51,7 +52,7 @@ export function defenderWorkbook(doc, XLSX) {
   }
   const net = m.groups.reduce((n, g) => n + g.total, 0);
   const sum = (col) => subtotals.map((r) => `${col}${r}`).join('+');
-  rows.push([text('Resumen, valores netos'), text('UF'), text('CLP')]);
+  rows.push([text('Resumen, valores netos'), text(m.unit), ...(m.ufValue ? [text('CLP')] : [])]);
   const line = (name, f, v) => { const r = rows.length + 1; rows.push([text(name), calc(f, v), ...(m.ufValue ? [calc(`B${r}*${UF}`, v * m.ufValue, '#,##0')] : [])]); return r; };
   if (!m.single) line('Cuota mensual', sum('E'), net / m.months);
   // Si la cotización tiene un descuento, se muestra como diferencia con el neto guardado.

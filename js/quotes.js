@@ -636,7 +636,7 @@ function quoteEmailOptionalPack(quote, money) {
 
 /** Correo de una propuesta Defender: valores netos y lo que incluye, sin listar cada equipo. */
 function buildDefenderEmail(quote, lead) {
-  const uf = (n) => 'UF ' + nQuote(n).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const uf = (n) => quote.currency === 'CLP' ? fmtCurrency(n, 'CLP') : 'UF ' + nQuote(n).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const contact = quoteFirstName(quote.client?.contact || lead?.contact);
   const company = lead?.company || quote.client?.company || 'la institución';
   const items = quote.items || [];

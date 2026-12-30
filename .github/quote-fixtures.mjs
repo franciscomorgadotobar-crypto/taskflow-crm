@@ -41,15 +41,16 @@ export const DEFENDER_PRICES = [['DEF_HW_TUNNEL', 'Túnel RFID Defender (huella,
   ['DEF_TAG_STD', 'Tag on-metal estándar (cascos y radios)', 0.1], ['DEF_TAG_TEXT', 'Tag textil (chalecos antibalas)', 0.1], ['DEF_SETUP_SITE', 'Instalación, configuración y capacitación (por local)', 300],
   ['DEF_SETUP_TAGGED', 'Etiquetado y registro (por elemento)', 0.2], ['DEF_SW_001_100', 'Software Defender · usuarios 1 a 100', 2], ['DEF_SW_101_500', 'Software Defender · usuarios 101 a 500', 1.5],
   ['DEF_SW_501_PLUS', 'Software Defender · usuarios sobre 500', 1], ['DEF_SETUP_ONPREM', 'Instalación on-premise (por hora)', 1]];
-export function defender({ users = 52, months = 12, billing = 'mensual', company = 'Municipalidad Ficticia · Seguridad Municipal', product = {}, qty = {}, notes = '' } = {}) {
+export function defender({ users = 52, months = 12, billing = 'mensual', company = 'Municipalidad Ficticia · Seguridad Municipal', product = {}, qty = {}, notes = '', currency = 'UF' } = {}) {
+  const clp = currency === 'CLP', inCur = (v) => (clp ? Math.round(v * 40000) : v), r2 = (n) => (clp ? Math.round(n) : Math.round((n + Number.EPSILON) * 100) / 100);
   const config = resizeDefender(newDefenderConfig(), 'users', users);
   Object.assign(config.qty, qty);
-  const rows = DEFENDER_PRICES.map(([code, name, value]) => ({ code, name, base: value, quantity: defenderQuantity(config, code) })).filter((x) => x.quantity > 0);
+  const rows = DEFENDER_PRICES.map(([code, name, value]) => ({ code, name, base: inCur(value), quantity: defenderQuantity(config, code) })).filter((x) => x.quantity > 0);
   const t = defenderTotals(rows, months), single = billing === 'unico';
   const money = (net) => ({ subtotal: r2(net), discount: 0, net: r2(net), iva: r2(net * 0.19), total: r2(net * 1.19) });
-  return { ...base, number: 'P-202612-9010', product: 'defender', contractMonths: months, notes, validUntil: '2027-01-29', client: { ...base.client, company }, issuer: { commercialName: 'Taskflow Defender' }, commercialInfo: [],
+  return { ...base, currency, number: 'P-202612-9010', product: 'defender', contractMonths: months, notes, validUntil: '2027-01-29', client: { ...base.client, company }, issuer: { commercialName: 'Taskflow Defender' }, commercialInfo: [],
     ufValue: 40000, ufDate: '2026-12-24', productConfig: { billing, sites: 1, users, deployment: 'saas', install: true, hours: 16, delivery: '45 días', conditions: 'auto', ...product },
-    softwareTiers: DEFENDER_PRICES.filter((x) => isDefenderSoftware(x[0])).map(([code, name, price]) => ({ code, name, price })),
+    softwareTiers: DEFENDER_PRICES.filter((x) => isDefenderSoftware(x[0])).map(([code, name, price]) => ({ code, name, price: inCur(price) })),
     lines: rows.map((x) => { const software = isDefenderSoftware(x.code), unitPrice = single ? x.base * (software ? months : 1) : software ? x.base : x.base / months, subtotal = r2(unitPrice * x.quantity);
       return { ...x, id: x.code, priceListItemId: 'i-' + x.code, periodicity: single ? 'unico' : 'mensual', unitPrice, subtotal, discount: 0, total: subtotal, description: '' }; }),
     totals: { setup: money(single ? t.net : 0), monthly: money(single ? 0 : t.monthly), projection: Array.from({ length: months }, (_, i) => ({ month: i + 1, ...money(single ? (i ? 0 : t.net) : t.monthly) })), contract: money(t.net) } };
@@ -57,7 +58,7 @@ export function defender({ users = 52, months = 12, billing = 'mensual', company
 export const scenarios = { ots, otsSmall, otsStress, absorbed, neoff, defender: defender(), defenderUnico: defender({ users: 45, months: 24, billing: 'unico' }),
   defenderCorto: defender({ users: 45, months: 24, billing: 'unico', qty: { DEF_HW_INDOOR: 0, DEF_HW_OUTDOOR: 1, DEF_HW_PORTABLE: 0, DEF_HW_ALARM: 1, DEF_TAG_STD: 45 }, product: { delivery: '' } }),
   defenderSinPago: defender({ users: 45, months: 24, billing: 'unico', product: { payment: 'hide' } }), defenderSinPagoMensual: defender({ product: { payment: 'hide' } }),
-  defenderAviso: defender({ users: 45, months: 24, billing: 'unico', product: { payment: 'hide', listNotice: true } }), otsAviso: { ...otsSmall, productConfig: { listNotice: true } } };
+  defenderAviso: defender({ users: 45, months: 24, billing: 'unico', product: { payment: 'hide', listNotice: true } }), defenderPesos: defender({ currency: 'CLP' }), defenderPesosUnico: defender({ users: 45, months: 24, billing: 'unico', currency: 'CLP', product: { payment: 'hide', listNotice: true } }), otsAviso: { ...otsSmall, productConfig: { listNotice: true } } };
 /** Muchos largos distintos, para que los cortes de hoja caigan en todos los lugares posibles. */
 const lines = (n) => Array.from({ length: n }, (_, i) => `Condición adicional ${i + 1}, con un texto de prueba.`).join('\n');
 export const sweep = [
@@ -65,6 +66,7 @@ export const sweep = [
   ...Array.from({ length: 31 }, (_, n) => [`defender sin pago ${n}`, defender({ notes: lines(n), product: { payment: 'hide' } })]),
   ...Array.from({ length: 24 }, (_, n) => [`defender aviso ${n}`, defender({ notes: lines(n), billing: n % 2 ? 'unico' : 'mensual', product: { listNotice: true } })]),
   ...Array.from({ length: 24 }, (_, n) => [`ots aviso ${n + 1}`, { ...otsSmall, productConfig: { listNotice: true }, lines: many.slice(0, n + 1) }]),
+  ...Array.from({ length: 24 }, (_, n) => [`defender pesos ${n}`, defender({ notes: lines(n), currency: 'CLP', billing: n % 2 ? 'unico' : 'mensual' })]),
   ...Array.from({ length: 10 }, (_, n) => [`defender sin ${n} equipos`, defender({ billing: 'unico', qty: Object.fromEntries(DEFENDER_PRICES.filter((x) => x[0].startsWith('DEF_HW_')).slice(0, n).map((x) => [x[0], 0])) })]),
   ...Array.from({ length: 31 }, (_, n) => [`ots notas ${n}`, { ...ots, notes: lines(n) }]),
   ...Array.from({ length: 31 }, (_, n) => [`ots complementos ${n}`, { ...ots, optionalItems: packs(n) }]),

@@ -183,7 +183,7 @@ export function quoteViewHtml(q, documentHtml) {
   const next = !mine || !q.isCurrent ? '' : q.status === 'borrador' ? btn('quote-mark-sent', 'Marcar como enviada', { id: q.id })
     : q.status !== 'aceptada' || !q.acceptedDate ? btn('accept-quote', 'Registrar aceptación', { id: q.id }) : '';
   const months = Number(q.contractMonths) || 0;
-  const pesos = defender && q.ufValue ? `${fmtCurrency(Math.round(Number(q.totals?.monthly?.net || q.subtotalNeto) * q.ufValue), 'CLP')}${Number(q.totals?.monthly?.net) ? ' al mes' : ''}, con la UF del ${fmtDate(q.ufDate)}` : '';
+  const pesos = defender && q.ufValue && q.currency === 'CLP' ? `Con la UF del ${fmtDate(q.ufDate)}` : defender && q.ufValue ? `${fmtCurrency(Math.round(Number(q.totals?.monthly?.net || q.subtotalNeto) * q.ufValue), 'CLP')}${Number(q.totals?.monthly?.net) ? ' al mes' : ''}, con la UF del ${fmtDate(q.ufDate)}` : '';
   const data = [
     ['Vigencia', validity(q)],
     ['Contacto', e(q.client?.contact || '') || '<span class="qz-malo">Falta agregarlo</span>'],
@@ -271,6 +271,7 @@ export function defenderScopeHtml(b) {
     <div class="qz-need"><span><b>Usuarios activos</b><small>Define el tramo del software y sugiere las etiquetas</small></span>${stepper('size', 'users', 'Usuarios activos', c.users)}</div>
     <div class="qz-need"><span><b>Locales</b><small>Sugiere el hardware de cada instalación</small></span>${stepper('size', 'sites', 'Locales', c.sites)}</div>
     <div class="qz-grid">${segment('billing', 'Cobro', c.billing, [['mensual', 'Cuota mensual'], ['unico', 'Pago único']])}
+      ${segment('currency', 'Moneda', b.currency, [['UF', 'UF'], ['CLP', 'Pesos']])}
       ${segment('payment', 'Forma de pago en el documento', c.payment, [['show', 'Incluir'], ['hide', 'No incluir']])}
       ${segment('deployment', 'Modalidad', c.deployment, [['saas', 'SaaS'], ['onprem', 'On-premise']])}
       ${segment('install', 'Instalación y etiquetado', c.install ? '1' : '0', [['1', 'Incluir'], ['0', 'No incluir']])}</div>`;
@@ -279,6 +280,7 @@ export function defenderScopeHtml(b) {
 export function defenderDetailHtml(b) {
   const c = b.def;
   const single = c.billing === 'unico';
+  const pesos = b.currency === 'CLP';
   const items = itemsOfPriceList(b.priceListId).filter((x) => isDefenderCode(x.code) && (x.active || defenderQuantity(c, x.code)));
   const cell = (key) => `<b data-def="${key}"></b>`;
   const quantity = (x) => (/^DEF_(HW|TAG)_/.test(x.code) ? stepper('qty', x.code, x.name, Number(c.qty[x.code] || 0))
@@ -287,17 +289,17 @@ export function defenderDetailHtml(b) {
     const rows = items.filter((x) => defenderGroupOf(x.code) === g.key);
     if (!rows.length) return '';
     const sw = g.key === 'SW';
-    const h = [sw ? 'Usuarios' : 'Cantidad', sw ? 'UF por usuario' : 'Valor unit.', sw && !single ? 'Total contrato' : 'Total', sw ? 'Total mensual' : 'Cuota mensual'];
+    const h = [sw ? 'Usuarios' : 'Cantidad', sw ? `${pesos ? 'Pesos' : 'UF'} por usuario` : 'Valor unit.', sw && !single ? 'Total contrato' : 'Total', sw ? 'Total mensual' : 'Cuota mensual'];
     return `<table class="${single ? 'is-single' : ''}"><thead><tr><th scope="col">${'ABCD'[i]} · ${e(g.name)}</th>${h.slice(0, single ? 3 : 4).map((x) => `<th scope="col">${x}</th>`).join('')}</tr></thead><tbody>
       ${rows.map((x) => `<tr><th scope="row">${e(x.name)}</th><td data-l="${h[0]}">${quantity(x)}</td><td data-l="${h[1]}">${cell(`u:${x.code}`)}</td><td data-l="${h[2]}">${cell(`t:${x.code}`)}</td>${single ? '' : `<td data-l="${h[3]}">${cell(`m:${x.code}`)}</td>`}</tr>`).join('')}
       <tr class="is-sub"><th scope="row" colspan="3">${e(g.subtotal)}</th><td data-l="${h[2]}">${cell(`T:${g.key}`)}</td>${single ? '' : `<td data-l="${h[3]}">${cell(`M:${g.key}`)}</td>`}</tr></tbody></table>`;
   };
-  return `<h3><i>3</i>Detalle</h3><p class="qz-hint">Valores netos en UF. ${single ? 'Pago único por todo el contrato.' : `La cuota reparte el total en ${e(b.contractMonths)} meses.`}</p>
+  return `<h3><i>3</i>Detalle</h3><p class="qz-hint">Valores netos en ${pesos ? 'pesos' : 'UF'}. ${single ? 'Pago único por todo el contrato.' : `La cuota reparte el total en ${e(b.contractMonths)} meses.`}</p>
     ${DEFENDER_GROUPS.map(table).join('')}
-    <table class="is-summary"><thead><tr><th scope="col">${single ? 'Resumen del contrato' : 'Resumen mensual'}, valores netos</th><th scope="col">${single ? 'UF' : 'UF al mes'}</th><th scope="col">${single ? 'CLP' : 'CLP al mes'}</th></tr></thead><tbody>
-      ${DEFENDER_GROUPS.map((g, i) => `<tr><th scope="row">${'ABCD'[i]} · ${e(g.name)}</th><td data-l="UF">${cell(`R:${g.key}`)}</td><td data-l="CLP">${cell(`P:${g.key}`)}</td></tr>`).join('')}
-      <tr class="is-sub"><th scope="row">Total ${single ? '' : 'mensual '}TaskFlow Defender</th><td data-l="UF">${cell('R:all')}</td><td data-l="CLP">${cell('P:all')}</td></tr>
-      ${single ? '' : `<tr class="is-sub"><th scope="row">Total del contrato, ${e(b.contractMonths)} meses</th><td data-l="UF">${cell('R:net')}</td><td data-l="CLP">${cell('P:net')}</td></tr>`}</tbody></table>
+    <table class="is-summary"><thead><tr><th scope="col">${single ? 'Resumen del contrato' : 'Resumen mensual'}, valores netos</th>${pesos ? '' : `<th scope="col">${single ? 'UF' : 'UF al mes'}</th>`}<th scope="col">${single ? 'CLP' : 'CLP al mes'}</th></tr></thead><tbody>
+      ${DEFENDER_GROUPS.map((g, i) => `<tr><th scope="row">${'ABCD'[i]} · ${e(g.name)}</th><td data-l="${pesos ? 'CLP' : 'UF'}">${cell(`R:${g.key}`)}</td>${pesos ? '' : `<td data-l="CLP">${cell(`P:${g.key}`)}</td>`}</tr>`).join('')}
+      <tr class="is-sub"><th scope="row">Total ${single ? '' : 'mensual '}TaskFlow Defender</th><td data-l="${pesos ? 'CLP' : 'UF'}">${cell('R:all')}</td>${pesos ? '' : `<td data-l="CLP">${cell('P:all')}</td>`}</tr>
+      ${single ? '' : `<tr class="is-sub"><th scope="row">Total del contrato, ${e(b.contractMonths)} meses</th><td data-l="${pesos ? 'CLP' : 'UF'}">${cell('R:net')}</td>${pesos ? '' : `<td data-l="CLP">${cell('P:net')}</td>`}</tr>`}</tbody></table>
     ${keptNote(b)}`;
 }
 
@@ -305,19 +307,20 @@ export function defenderDetailHtml(b) {
 export function defenderCells(b, totals, bases) {
   const out = {};
   const single = b.def.billing === 'unico';
+  const num = b.currency === 'CLP' ? (n) => fmtCurrency(n, 'CLP') : uf2;
   const pesos = (n) => (b.ufValue > 0 ? fmtCurrency(Math.round(n * b.ufValue), 'CLP') : '—');
   for (const x of totals.lines) {
     out[`n:${x.code}`] = fmtNumber(x.quantity);
-    out[`t:${x.code}`] = uf2(x.total);
-    out[`m:${x.code}`] = uf2(x.monthly);
+    out[`t:${x.code}`] = num(x.total);
+    out[`m:${x.code}`] = num(x.monthly);
   }
-  for (const [code, base] of Object.entries(bases)) out[`u:${code}`] = uf2(base);
+  for (const [code, base] of Object.entries(bases)) out[`u:${code}`] = num(base);
   for (const g of totals.groups) {
     const shown = single ? g.total : g.monthly;
-    Object.assign(out, { [`T:${g.key}`]: uf2(g.total), [`M:${g.key}`]: uf2(g.monthly), [`R:${g.key}`]: uf2(shown), [`P:${g.key}`]: pesos(shown) });
+    Object.assign(out, { [`T:${g.key}`]: num(g.total), [`M:${g.key}`]: num(g.monthly), [`R:${g.key}`]: num(shown), [`P:${g.key}`]: pesos(shown) });
   }
   const shown = single ? totals.net : totals.monthly;
-  return Object.assign(out, { 'R:all': uf2(shown), 'P:all': pesos(shown), 'R:net': uf2(totals.net), 'P:net': pesos(totals.net) });
+  return Object.assign(out, { 'R:all': num(shown), 'P:all': pesos(shown), 'R:net': num(totals.net), 'P:net': pesos(totals.net) });
 }
 
 /** Resumen lateral con el cálculo del servidor. */
@@ -328,15 +331,15 @@ export function quoteSummaryHtml(b, product, defTotals = null) {
   const m = quoteAmount({ totals: calc, contractMonths: b.contractMonths, total: calc.contract?.total, subtotalNeto: calc.contract?.net }, product, money);
   const single = b.def?.billing === 'unico';
   const rows = defTotals
-    ? defTotals.groups.filter((g) => g.lines.length).map((g, i) => [`${'ABCD'[i]}. ${g.name}`, uf2(single ? g.total : g.monthly)])
+    ? defTotals.groups.filter((g) => g.lines.length).map((g, i) => [`${'ABCD'[i]}. ${g.name}`, b.currency === 'CLP' ? fmtCurrency(single ? g.total : g.monthly, 'CLP') : uf2(single ? g.total : g.monthly)])
     : (calc.items || []).map((x) => [`${fmtNumber(x.quantity)} × ${x.name}`, fmtAmount(calc.lines.find((l) => l.ref === x.ref)?.subtotal, b.currency)]);
   const discount = Number(calc.monthly?.discount || 0) + Number(calc.setup?.discount || 0);
   const net = Number(single ? calc.contract?.net : calc.monthly?.net || 0);
-  return `<h3>Resumen</h3><small>${defTotals && !single ? 'Cuota mensual, valores netos en UF' : `Valores ${b.absorbIva ? 'con IVA incluido' : 'netos'} en ${e(b.currency)}`}</small>
+  return `<h3>Resumen</h3><small>${defTotals && !single ? `Cuota mensual, valores netos en ${b.currency === 'CLP' ? 'pesos' : 'UF'}` : `Valores ${b.absorbIva ? 'con IVA incluido' : 'netos'} en ${e(b.currency)}`}</small>
     <ul>${rows.map(([k, v]) => `<li><span>${e(k)}</span><b>${e(v)}</b></li>`).join('')}</ul>
     ${discount > 0 ? `<p class="qz-sum"><span>Descuento</span><b>−${e(fmtAmount(discount, b.currency))}</b></p>` : ''}
     ${!defTotals && Number(calc.monthly?.total) > 0 && Number(calc.setup?.subtotal) > 0 ? `<p class="qz-sum"><span>Puesta en marcha, IVA incluido</span><b>${e(money(calc.setup.total))}</b></p>` : ''}
-    ${defTotals && b.ufValue > 0 ? `<p class="qz-sum"><span>En pesos, neto</span><b>${e(fmtCurrency(Math.round(net * b.ufValue), 'CLP'))}</b></p>` : ''}
+    ${defTotals && b.currency !== 'CLP' && b.ufValue > 0 ? `<p class="qz-sum"><span>En pesos, neto</span><b>${e(fmtCurrency(Math.round(net * b.ufValue), 'CLP'))}</b></p>` : ''}
     <div class="qz-amount"><b>${e(m.main)}</b><span>${e(m.unit)}</span><span>${e(m.contract)}</span>${m.extra ? `<span>${e(m.extra)}</span>` : ''}</div>`;
 }
 
@@ -466,4 +469,7 @@ export function sellerContact(name, team = [], config = {}) {
   const used = quoteState.quotes.find((q) => q.sellerName === name && q.productConfig?.sellerEmail)?.productConfig.sellerEmail;
   return { email: config.sellerEmail || used || profileMail || '', phone: member?.phone || '' };
 }
-export const softwareTiers = (listId) => itemsOfPriceList(listId).filter((x) => isDefenderSoftware(x.code) && x.active).map((x) => ({ code: x.code, name: x.name, price: x.price }));
+/** Valor de la lista en la moneda de la cotización: en pesos se redondea por unidad, igual que el servidor. */
+export const defenderInCurrency = (value, listId, currency, ufValue) =>
+  (currency === 'CLP' && getPriceList(listId)?.currency !== 'CLP' ? Math.round(value * Number(ufValue || 0)) : value);
+export const softwareTiers = (listId, currency = 'UF', ufValue = 0) => itemsOfPriceList(listId).filter((x) => isDefenderSoftware(x.code) && x.active).map((x) => ({ code: x.code, name: x.name, price: defenderInCurrency(x.price, listId, currency, ufValue) }));

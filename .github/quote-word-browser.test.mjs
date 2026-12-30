@@ -64,6 +64,16 @@ try {
   });
   const noPayWord = (await (await JSZip.loadAsync(Buffer.from(noPay.word))).file('word/document.xml').async('string')).replace(/<[^>]+>/g, ' ');
   for (const text of [noPay.sheet, noPayWord]) { assert.ok(text.includes('Total del contrato')); assert.ok(text.includes('precios de lista, sin descuentos aplicados')); assert.ok(!/pago|cuota/i.test(text), text.match(/.{0,60}(pago|cuota).{0,20}/i)?.[0]); }
+  // En pesos: Word y Excel sin montos en UF.
+  const pesos = await page.evaluate(async () => {
+    const { scenarios } = await import('/.github/quote-fixtures.mjs');
+    const book = (await import('./js/quote-defender-excel.js')).defenderWorkbook(scenarios.defenderPesos, window.XLSX);
+    const blob = await (await import('./js/quote-word-export.js')).createQuoteWordBlob(scenarios.defenderPesos);
+    return { cells: Object.values(book.Sheets['Cotización']).map((x) => x.v), word: Array.from(new Uint8Array(await blob.arrayBuffer())) };
+  });
+  const pesosWord = (await (await JSZip.loadAsync(Buffer.from(pesos.word))).file('word/document.xml').async('string')).replace(/<[^>]+>/g, ' ');
+  assert.ok(pesosWord.includes('$6.144.000') && pesosWord.includes('$73.728.000') && !/UF \d|UF al mes|Total UF/.test(pesosWord), 'Word en pesos');
+  assert.ok(pesos.cells.some((v) => Math.abs(v - 73728000) < 1) && !pesos.cells.some((v) => /Total contrato UF|unitario UF/.test(v)), 'Excel en pesos');
   const pdf = await get(() => page.evaluate(async () => { const { scenarios } = await import('/.github/quote-fixtures.mjs'); await (await import('./js/quote-pdf.js')).downloadQuotePdf(scenarios.defender); }));
   assert.equal(pdf.name, 'P9010 Taskflow Defender - Municipalidad Ficticia · Seguridad Municipal.pdf');
   assert.ok(pdf.bytes.subarray(0, 5).equals(Buffer.from('%PDF-')) && pdf.bytes.includes('/Title'), 'El PDF descargado no lleva título');

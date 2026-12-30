@@ -12,7 +12,7 @@ import {
   DEFENDER_GROUPS, DEFENDER_PER_USER, defenderConfigOf, defenderGroupOf, defenderLineBase, defenderTagged, defenderTier,
   defenderTotals, isDefenderCode, isDefenderSoftware
 } from './quote-products.js';
-import { escapeHtml as e, fmtAmount, fmtCurrency, fmtDate, fmtNumber } from './utils.js';
+import { escapeHtml as e, fmtAmount, fmtCurrency, fmtDate, fmtMoney, fmtNumber } from './utils.js';
 
 const ASSETS = 'assets/cotizacion/';
 const label = (list, id) => list.find((x) => x.id === id)?.label || '';
@@ -61,6 +61,10 @@ export function defenderDocModel(doc) {
   const months = Number(doc.contractMonths) || 12;
   const c = defenderConfigOf({ items: lines, productConfig: doc.productConfig, notes: quoteNotes(doc.notes).notes });
   // Sin forma de pago, el documento muestra solo el valor del contrato: ni cuotas ni pago único.
+  const pesos = doc.currency === 'CLP';
+  const unit = pesos ? 'CLP' : 'UF';
+  const num = pesos ? (n) => fmtMoney(n) : uf;
+  const money = pesos ? num : (n) => `UF ${uf(n)}`;
   const hidden = c.payment === 'hide';
   const single = hidden || c.billing === 'unico';
   const rows = lines.map((x) => ({ code: x.code, name: x.name, quantity: Number(x.quantity) || 0, base: defenderLineBase(x, months) }));
@@ -107,6 +111,7 @@ export function defenderDocModel(doc) {
   const hardware = capital(joined(known.filter((x) => HARDWARE_WORDS[x.code] && x.quantity).map((x) => `${fmtNumber(x.quantity)} ${HARDWARE_WORDS[x.code][x.quantity > 1 ? 1 : 0]}`)));
   const tunnels = c.qty.DEF_HW_TUNNEL || 0;
   const ufValue = Number(doc.ufValue || 0);
+  const rate = ufValue ? ` Se calcularon con la UF${doc.ufDate ? ` del ${fmtDate(doc.ufDate)}` : ''} (${fmtCurrency2(ufValue)}).` : '';
   const servers = municipal ? 'municipales' : 'del cliente';
   const assumptions = [
     ['Usuarios', `${fmtNumber(c.users)} funcionarios activos, con acceso a la plataforma web o a la aplicación móvil.`],
@@ -118,7 +123,7 @@ export function defenderDocModel(doc) {
     ['Modalidad de instalación', saas ? `SaaS: la plataforma la opera 4R Labs en la nube. No requiere servidores ${servers}.` : 'On-premise: la plataforma se instala en la infraestructura del cliente.'],
     [municipal ? 'Aporte del municipio' : 'Aporte del cliente', 'Espacio físico, energía eléctrica y conexión a internet en la base; nómina de funcionarios y listado del equipamiento.'],
     ['Soporte', 'Soporte en horario hábil (8×5), incluido en el servicio.'],
-    ['Moneda', `Valores netos en UF; no incluyen IVA.${ufValue ? ` Los montos en pesos son referenciales, con la UF${doc.ufDate ? ` del ${fmtDate(doc.ufDate)}` : ''} (${fmtCurrency2(ufValue)}).` : ''}`]
+    ['Moneda', pesos ? `Valores netos en pesos chilenos; no incluyen IVA.${rate}` : `Valores netos en UF; no incluyen IVA.${ufValue ? ` Los montos en pesos son referenciales, con la UF${doc.ufDate ? ` del ${fmtDate(doc.ufDate)}` : ''} (${fmtCurrency2(ufValue)}).` : ''}`]
   ];
 
   const validity = Math.round((Date.parse(doc.validUntil) - Date.parse(doc.quoteDate)) / 864e5);
@@ -126,7 +131,7 @@ export function defenderDocModel(doc) {
   const extra = notes ? notes.replace(/([.;])\s+(?=[A-ZÁÉÍÓÚÑ0-9])/g, '$1\n').split(/\n+/).map((x) => x.trim()).filter(Boolean) : [];
   const conditions = c.conditions === 'notes' && extra.length ? extra : [
     'Todos los valores de esta cotización son netos y no incluyen IVA.',
-    'Los valores están expresados en UF y se facturan en pesos al valor de la UF del día de emisión de la factura.',
+    pesos ? `Los valores están expresados en pesos chilenos.${rate}` : 'Los valores están expresados en UF y se facturan en pesos al valor de la UF del día de emisión de la factura.',
     ...(validity > 0 ? [`Validez de la oferta: ${validity} días desde su emisión.`] : []),
     hidden ? `Contrato de ${months} meses.` : single ? `Contrato de ${months} meses en un pago único.` : `Contrato de ${months} meses en cuotas mensuales, sin pago inicial.`,
     ...(single ? [] : ['Software: cobro mensual por usuario activo (web o aplicación móvil). El valor por usuario corresponde al tramo del total de usuarios.']),
@@ -140,10 +145,10 @@ export function defenderDocModel(doc) {
     ...extra
   ];
 
-  return { config: c, hidden, single, months, groups, municipal, person, saas, tagged, target, steps, benefits, assumptions, conditions, ufValue,
+  return { config: c, hidden, single, months, groups, municipal, person, saas, tagged, target, steps, benefits, assumptions, conditions, unit, num, money, ufValue: pesos ? 0 : ufValue,
     net, monthly: single ? 0 : Number(t.monthly?.net || 0), monthlyVat: Number(t.monthly?.total || 0),
     iva: Number(t.contract?.iva || 0), total: Number(t.contract?.total || 0),
-    intro: hidden ? 'Valores netos en UF por todo el contrato, más IVA.' : single ? 'El servicio se paga en un pago único por todo el contrato. Valores netos en UF, más IVA.'
+    intro: hidden ? `Valores netos en ${pesos ? 'pesos' : 'UF'} por todo el contrato, más IVA.` : single ? `El servicio se paga en un pago único por todo el contrato. Valores netos en ${pesos ? 'pesos' : 'UF'}, más IVA.`
       : `El servicio se paga en ${months} cuotas mensuales iguales, sin pago inicial. El hardware, las etiquetas y la implementación se reparten en las cuotas del contrato; el software se cobra por usuario activo al mes.`,
     title: `TaskFlow Defender ${saas ? 'SaaS' : 'on-premise'} · Control y trazabilidad del equipamiento de seguridad${municipal ? ' municipal' : ''}`,
     about: ['4R Labs es una empresa chilena de tecnología que diseña y desarrolla software y hardware para la gestión operacional. Somos los creadores de TaskFlow, una plataforma web y móvil para el control de inventarios, activos y trazabilidad de procesos.',
@@ -157,26 +162,26 @@ function fmtCurrency2(value) {
 
 /** Tabla de un grupo Defender: encabezados, filas y subtotal, listos para PDF, Word y Excel. */
 export function defenderGroupTable(group, model, tiers = []) {
-  const { single, months } = model;
+  const { single, months, unit, num } = model;
   if (group.key === 'SW') {
     const own = group.lines[0];
     const list = !single && tiers.length ? tiers : [{ code: own.code, name: own.name, price: own.base }];
     const tier = (name) => capital(String(name).split(' · ').pop());
     return {
-      head: ['Tramo', single ? `UF por usuario, ${months} meses` : 'UF por usuario al mes', 'Usuarios', single ? 'Total UF' : 'Total mensual UF'],
+      head: ['Tramo', single ? `${unit} por usuario, ${months} meses` : `${unit} por usuario al mes`, 'Usuarios', single ? `Total ${unit}` : `Total mensual ${unit}`],
       rows: list.map((x) => {
         const mine = x.code === own.code;
         const price = mine ? own.base : x.price;
-        return [tier(x.name), uf(single ? price * months : price), mine ? fmtNumber(own.quantity) : '0', uf(mine ? (single ? own.total : own.monthly) : 0)];
+        return [tier(x.name), num(single ? price * months : price), mine ? fmtNumber(own.quantity) : '0', num(mine ? (single ? own.total : own.monthly) : 0)];
       }),
-      subtotal: [single ? 'Subtotal software, incluye soporte 8×5' : group.subtotal, '', '', uf(single ? group.total : group.monthly)]
+      subtotal: [single ? 'Subtotal software, incluye soporte 8×5' : group.subtotal, '', '', num(single ? group.total : group.monthly)]
     };
   }
-  const quota = (n) => (single ? [] : [uf(n)]);
+  const quota = (n) => (single ? [] : [num(n)]);
   return {
-    head: [group.head, 'Cantidad', 'Valor unit. UF', 'Total UF', ...(single ? [] : ['Cuota mensual UF'])],
-    rows: group.lines.map((x) => [x.name, fmtNumber(x.quantity), uf(x.base), uf(x.total), ...quota(x.monthly)]),
-    subtotal: [group.subtotal, '', '', uf(group.total), ...quota(group.monthly)]
+    head: [group.head, 'Cantidad', `Valor unit. ${unit}`, `Total ${unit}`, ...(single ? [] : [`Cuota mensual ${unit}`])],
+    rows: group.lines.map((x) => [x.name, fmtNumber(x.quantity), num(x.base), num(x.total), ...quota(x.monthly)]),
+    subtotal: [group.subtotal, '', '', num(group.total), ...quota(group.monthly)]
   };
 }
 
@@ -231,19 +236,19 @@ function defenderDoc(doc) {
       foot: `<tr class="d-gr"><td colspan="${span}">${e(t.subtotal[0])}</td>${t.subtotal.slice(span).map((x) => `<td>${x}</td>`).join('')}</tr>` })}</div>`;
   };
   const summary = m.single ? contractTotals(doc) : `<div class="d-g"><h3>Resumen de la cuota mensual</h3>
-    ${tableHtml(['Concepto', 'Total UF', 'Cuota mensual UF', ...(money ? ['Cuota mensual CLP'] : [])],
-      m.groups.map((g) => cells([`${g.letter}. ${g.name}`, g.key === 'SW' ? 'Mensual' : uf(g.total), uf(g.monthly), ...(money ? [clp(g.monthly)] : [])])), { cls: 'd-def d-sum' })}
-    <div class="d-cuota"><p><span>Cuota mensual, valor neto</span><b>UF ${uf(m.monthly)}</b>${money ? `<em>${clp(m.monthly)}</em>` : ''}</p>
-      <p><span>Total del contrato de ${m.months} meses, valor neto</span><b>UF ${uf(m.net)}</b>${money ? `<em>${clp(m.net)}</em>` : ''}</p></div>
-    <p class="d-nota d-iva">Con IVA: UF ${uf(m.monthlyVat)} al mes y UF ${uf(m.total)} por el contrato.</p></div>`;
+    ${tableHtml(['Concepto', `Total ${m.unit}`, `Cuota mensual ${m.unit}`, ...(money ? ['Cuota mensual CLP'] : [])],
+      m.groups.map((g) => cells([`${g.letter}. ${g.name}`, g.key === 'SW' ? 'Mensual' : m.num(g.total), m.num(g.monthly), ...(money ? [clp(g.monthly)] : [])])), { cls: 'd-def d-sum' })}
+    <div class="d-cuota"><p><span>Cuota mensual, valor neto</span><b>${m.money(m.monthly)}</b>${money ? `<em>${clp(m.monthly)}</em>` : ''}</p>
+      <p><span>Total del contrato de ${m.months} meses, valor neto</span><b>${m.money(m.net)}</b>${money ? `<em>${clp(m.net)}</em>` : ''}</p></div>
+    <p class="d-nota d-iva">Con IVA: ${m.money(m.monthlyVat)} al mes y ${m.money(m.total)} por el contrato.</p></div>`;
   const photos = m.config.qty.DEF_HW_TUNNEL > 0 ? `<div class="d-fotos">
     <figure><div class="d-foto" style="background-image:url('${ASSETS}tunel.jpg')" role="img" aria-label="Túnel RFID Defender con casco y chaleco"></div><figcaption><b>Túnel RFID Defender</b>Lee todo el equipamiento en menos de un segundo.</figcaption></figure>
     <figure><div class="d-foto" style="background-image:url('${ASSETS}panel.jpg')" role="img" aria-label="Panel de la plataforma"></div><figcaption><b>Dashboard de la plataforma</b>Equipamiento asignado, devoluciones y alertas en tiempo real.</figcaption></figure></div>` : '';
   const extras = optionalSection(doc, m.hidden);
   return [
     cover(doc, m.title, {
-      label: m.single ? 'Valor neto del contrato' : 'Cuota mensual, valor neto', main: `UF ${uf(m.single ? m.net : m.monthly)}`,
-      hidePayment: m.hidden, detail: m.single ? `${m.hidden ? 'Más IVA' : 'Pago único, más IVA'}. Contrato de ${m.months} meses. Con IVA, UF ${uf(m.total)}.` : `Al mes, más IVA. Contrato UF ${uf(m.net)} neto, ${m.months} meses. Con IVA, UF ${uf(m.monthlyVat)} al mes.`,
+      label: m.single ? 'Valor neto del contrato' : 'Cuota mensual, valor neto', main: `${m.money(m.single ? m.net : m.monthly)}`,
+      hidePayment: m.hidden, detail: m.single ? `${m.hidden ? 'Más IVA' : 'Pago único, más IVA'}. Contrato de ${m.months} meses. Con IVA, ${m.money(m.total)}.` : `Al mes, más IVA. Contrato ${m.money(m.net)} neto, ${m.months} meses. Con IVA, ${m.money(m.monthlyVat)} al mes.`,
       data: [['Usuarios', fmtNumber(m.config.users)], ['Locales', fmtNumber(m.config.sites)]]
     }),
     section('Quiénes somos', m.about.map((x) => `<p class="d-p">${e(x)}</p>`).join(''), { number: 1 }),

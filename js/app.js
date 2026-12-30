@@ -1720,7 +1720,7 @@ function quoteDocument(q) {
   const doc = quoteDocFromSaved(q);
   const issuer = doc.issuer?.rut ? doc.issuer : { ...doc.issuer, ...(list?.issuerProfile?.rut ? list.issuerProfile : quoteState.priceLists.find((l) => l.issuerProfile?.rut)?.issuerProfile || {}) };
   return { ...doc, issuer, product: productOfQuote(q), productConfig: q.productConfig,
-    sellerContact: sellerContact(doc.owner, state.team, q.productConfig), softwareTiers: softwareTiers(q.priceListId) };
+    sellerContact: sellerContact(doc.owner, state.team, q.productConfig), softwareTiers: softwareTiers(q.priceListId, q.currency, q.ufValue) };
 }
 
 function openQuoteView(id) {
