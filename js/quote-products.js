@@ -14,6 +14,16 @@ export const PRODUCTS = {
 export const PRODUCT_IDS = Object.keys(PRODUCTS);
 export const productOfList = (list) => (PRODUCTS[list?.product] ? list.product : 'ots');
 
+/** Título corto de las descargas: "P12 Taskflow Defender - Recoleta"; desde la segunda versión agrega "v2". */
+export function quoteTitle(doc) {
+  const clean = (s) => String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const short = String(doc?.number || '').match(/^P-\d{6}-0*(\d+)$/);
+  const number = short ? `P${short[1]}` : clean(doc?.number) || 'Cotización';
+  const brand = { neoff: 'Neoff', defender: 'Taskflow Defender' }[doc?.product] || 'Taskflow';
+  const company = clean(doc?.client?.company).replace(/^(ilustre |i\.? ?)?municipalidad de /i, '').slice(0, 80).trim();
+  return `${number} ${brand} - ${company || 'Cliente'}${doc?.version > 1 ? ` v${doc.version}` : ''}`;
+}
+
 const round = (n, d) => Math.round((Number(n) + Number.EPSILON) * 10 ** d) / 10 ** d;
 const whole = (n, max = 999999) => Math.min(max, Math.max(0, Math.round(Number(n) || 0)));
 
