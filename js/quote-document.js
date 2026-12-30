@@ -360,8 +360,9 @@ export function paginateQuoteDoc(root) {
     root.append(page);
     pages.push(page);
   };
-  const used = () => [...page.children].reduce((n, x) => n + x.offsetHeight, 0);
-  const fits = () => used() <= A4.height + 2; // las alturas vienen redondeadas
+  // Alturas exactas, y en la escala de la hoja aunque la pantalla la muestre reducida.
+  const used = () => [...page.children].reduce((n, x) => n + x.getBoundingClientRect().height, 0) * (page.offsetWidth / page.getBoundingClientRect().width || 1);
+  const fits = () => used() <= A4.height + 0.5;
   const isEmpty = (node) => ![...node.children].some((x) => x.tagName !== 'H2');
 
   /** Pasa filas de `node` a una copia dentro de `target` mientras quepan. Devuelve si pasó alguna. */

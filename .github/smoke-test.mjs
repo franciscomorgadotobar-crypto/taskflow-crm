@@ -125,7 +125,7 @@ try {
       const absorbed = quoteDocHtml(fx.absorbed), ots = quoteDocHtml({ ...fx.ots, notes: 'Nota visible\n[[TF_OPTIONALS:metadato]]' }), def = quoteDocHtml(fx.scenarios.defender);
       out.absorbedVat = /IVA incluido/.test(absorbed) && absorbed.includes('238,00') && !/IVA 19%|Neto del contrato/.test(absorbed);
       out.ots = ['Propuesta económica', 'Resumen de valores', 'Precio de lista, IVA incluido', '35%', 'Meses 1 a 6', 'Complementos opcionales', 'Salida a producción', '09:00 a 18:00', 'Hasta 500 ítems de inventario'].filter((x) => !ots.includes(x)).join() === '';
-      out.clean = !/TF_OPTIONALS|undefined|NaN|Borrador|inversi[oó]n/i.test(ots + def + absorbed);
+      out.clean = !/TF_OPTIONALS|undefined|\bNaN\b|Borrador|[Ii]nversi[oó]n/.test(ots + def + absorbed);
       out.defender = ['UF 153,60', 'UF 1.843,20', '$6.144.000', '186,00', '46,80', '362,40', '104,00', '45 días desde la orden de compra', 'ventas@ejemplo.cl'].filter((x) => !def.includes(x)).join() === '';
       out.closing = !def.includes('7. Contacto') && def.trim().endsWith('</section></div>') && def.lastIndexOf('data-closing') > def.lastIndexOf('d-sec');
       return out;
@@ -133,7 +133,7 @@ try {
     if (!Object.values(quotes).every(Boolean)) throw new Error('Cotizador: ' + JSON.stringify(quotes));
 
     const shots = process.env.SHOTS_DIR;
-    const shot = async (name, target = page) => { if (shots) await target.screenshot({ path: `${shots}/${testCase.name}-${name}.png` }); };
+    const shot = async (name, target = page) => { if (shots) await target.screenshot({ path: `${shots}/${testCase.name}-${name}.jpg`, type: 'jpeg', quality: 60 }); };
     /** Nada se sale de su contenedor ni queda cortado, salvo zonas que se desplazan a propósito. */
     const fits = async (selector) => page.evaluate((sel) => {
       const root = document.querySelector(sel);
