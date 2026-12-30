@@ -178,6 +178,7 @@ function fillEditor(source, lists) {
   $('quoteCurrency').value = b.currency;
   $('quoteCurrency').disabled = defender;
   $('quoteAbsorbIva').checked = b.absorbIva;
+  $('quoteListNotice').checked = b.productConfig.listNotice === true;
   $('quoteUfValue').value = b.ufValue ? formatQuoteRate(b.ufValue) : '';
   $('quoteUsdValue').value = b.usdValue ? formatQuoteRate(b.usdValue) : '';
   $('quoteUfHint').textContent = b.ufValue && b.ufDate ? `del ${fmtDate(b.ufDate)}` : '';
@@ -283,6 +284,8 @@ function drawNumbers() {
     x.previousElementSibling.disabled = value <= (x.dataset.stepKind === 'size' ? 1 : 0);
   });
   $('quoteSummaryRoot').innerHTML = quoteSummaryHtml(b, b.product, totals);
+  $('quoteListNotice').disabled = b.discounts.length > 0;
+  $('quoteListNoticeHint').textContent = b.discounts.length ? 'No se muestra, porque hay un descuento.' : 'Sale sobre los precios del documento.';
   showError();
 }
 function missing() {
@@ -535,6 +538,7 @@ export function handleQuoteInput(ev) {
       changed({ redraw: true });
       return loadRates();
     case 'quoteAbsorbIva': b.absorbIva = el.checked; b.dropKept = true; return changed({ redraw: true });
+    case 'quoteListNotice': if (el.checked) b.productConfig.listNotice = true; else delete b.productConfig.listNotice; b.touched = true; return;
     case 'quoteEarlyOn': $('quoteEarlyFields').hidden = !el.checked; return;
     default:
   }

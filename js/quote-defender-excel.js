@@ -1,5 +1,5 @@
 /** Cotización Defender en Excel, con hoja Parámetros y fórmulas, en el formato de la planilla comercial. */
-import { defenderDocModel } from './quote-document.js';
+import { LIST_NOTICE, defenderDocModel, hasListNotice } from './quote-document.js';
 import { quoteFilename } from './quote-pdf.js';
 import { DEFENDER_GROUPS } from './quote-products.js';
 import { fmtDate } from './utils.js';
@@ -34,7 +34,7 @@ export function defenderWorkbook(doc, XLSX) {
   const IVA = 'Parámetros!$B$8';
 
   const rows = [[text(m.title)], [text('Cliente'), text(doc.client?.company)], [text('Cotización'), text(`${doc.number || ''}${doc.version > 1 ? `, versión ${doc.version}` : ''}`)],
-    [text('Fecha'), text(fmtDate(doc.quoteDate))], [text('Válida hasta'), text(fmtDate(doc.validUntil))], [text('Vendedor'), text(doc.owner)], [], [text(m.intro)], []];
+    [text('Fecha'), text(fmtDate(doc.quoteDate))], [text('Válida hasta'), text(fmtDate(doc.validUntil))], [text('Vendedor'), text(doc.owner)], [], ...(hasListNotice(doc) ? [[text(LIST_NOTICE.join('. '))]] : []), [text(m.intro)], []];
   const subtotals = [];
   for (const g of m.groups) {
     const sw = g.key === 'SW';

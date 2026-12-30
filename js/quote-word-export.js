@@ -1,4 +1,4 @@
-import { defenderDocModel, defenderGroupTable, isDefenderDoc, monthlyRanges } from './quote-document.js';
+import { LIST_NOTICE, defenderDocModel, defenderGroupTable, hasListNotice, isDefenderDoc, monthlyRanges } from './quote-document.js';
 import { clientServiceName, clientServiceScope, clientServiceModule, catalogServiceName } from './quote-client-copy.js';
 import { readOptionalQuoteData } from './quote-optionals.js';
 import { QUOTE_IMPLEMENTATION_STEPS } from './quote-implementation.js';
@@ -159,6 +159,7 @@ export async function createQuoteWordBlob(rawDoc, lib) {
   const children = [];
   const put = (...entries) => children.push(...entries);
   const line = (k, v) => p(k + ': ' + (v || '—'));
+  const notice = hasListNotice(rawDoc) ? [subheading(LIST_NOTICE[0]), p(LIST_NOTICE[1])] : [];
   const issuerName = model.issuer.commercialName || model.issuer.legalName || 'TaskFlow';
   put(title((model.defender ? 'Propuesta TaskFlow Defender | ' : 'Propuesta comercial | ') + issuerName));
   put(p('Cotización ' + model.number + ' · Versión ' + model.version));
@@ -176,7 +177,7 @@ export async function createQuoteWordBlob(rawDoc, lib) {
     put(heading('Incluidos'));
     for (const benefit of model.commercialInfo) put(p('• ' + benefit));
   }
-  put(heading('Propuesta económica'));
+  put(heading('Propuesta económica'), ...notice);
   put(p('Precios unitarios, valores de lista, descuentos y subtotales expresados como ' + model.taxBasis + '. Los importes finales indicados a continuación incluyen IVA.'));
   const financeHead = ['Solución / tipo', 'Cant.', 'Unit. ' + model.taxBasis, 'Base ' + model.taxBasis, 'Descuento ' + model.taxBasis, 'Subtotal ' + model.taxBasis];
   if (model.items.length) put(table(financeHead, model.items.map((it) => [
@@ -248,7 +249,7 @@ export async function createQuoteWordBlob(rawDoc, lib) {
     put(heading('2. Qué es TaskFlow Defender'), p(d.what), p('Objetivo: ' + d.goal), subheading('Cómo funciona'), ...d.steps.map((x, i) => p((i + 1) + '. ' + x[0] + ': ' + x[1])));
     put(heading('3. Beneficios para ' + d.target), ...bullets(d.benefits));
     put(heading('4. Supuestos de la cotización'), p('Esta cotización se preparó con los siguientes supuestos. Si alguno cambia, los valores se ajustan.'), ...bullets(d.assumptions));
-    put(heading('5. Cotización'), p(d.intro));
+    put(heading('5. Cotización'), ...notice, p(d.intro));
     for (const g of d.groups) {
       const t = defenderGroupTable(g, d, rawDoc.softwareTiers);
       put(subheading(g.letter + '. ' + g.name), grid(t, wide(t.head.length)));
