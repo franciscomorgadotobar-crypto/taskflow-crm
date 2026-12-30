@@ -145,8 +145,13 @@ try {
     const problems = [];
     const check = async (name, selector) => { const bad = await fits(selector); if (bad.length) problems.push(name + ': ' + bad.join(' | ')); };
 
-    for (const [name, more] of [['lista-ots', {}], ['lista-defender', { quoteProduct: 'defender' }], ['neoff', { quoteProduct: 'neoff' }], ['precios-defender', { quoteProduct: 'defender', quotesView: 'lists' }], ['editar-precios', { quotesView: 'lists', priceEdit: 'l-ots' }]]) {
-      await page.evaluate((m) => window.showQuotes(m), more); await check(name, '#viewRoot'); await shot(name);
+    // Desde aquí, la aplicación real: se navega con sus propios botones.
+    await page.evaluate(() => document.querySelector('.nav-item[data-view="quotes"]').click()); await page.waitForTimeout(500);
+    for (const [name, ...steps] of [['lista-ots', ['quote-product', 'ots']], ['editar-precios', ['quotes-view-lists'], ['edit-price-list', 'l-ots']], ['neoff', ['quote-product', 'neoff']],
+      ['precios-defender', ['quote-product', 'defender'], ['quotes-view-lists']], ['lista-defender', ['quotes-view-list']]]) {
+      for (const [action, id] of steps) await act(action, id);
+      if (!(await page.locator('#viewRoot .qz').count())) problems.push(name + ': no se abrió el cotizador');
+      await check(name, '#viewRoot'); await shot(name);
     }
     for (const id of ['a2', 'd1']) { await act('view-quote', id); await check('ficha ' + id, '#quoteViewDialog'); await shot('ficha-' + id);
       const paged = await page.evaluate(() => ({ pages: document.querySelectorAll('#quoteViewBody .hoja').length, wide: document.getElementById('quoteViewBody').scrollWidth > document.getElementById('quoteViewBody').clientWidth + 2 }));

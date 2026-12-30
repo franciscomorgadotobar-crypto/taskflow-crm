@@ -34,15 +34,20 @@ export async function buildQuotePdf(doc) {
   document.body.append(holder);
   try {
     await Promise.all([400, 500, 600, 700].map((w) => document.fonts.load(`${w} 12px Poppins`).catch(() => {})));
-    const pages = paginateQuoteDoc(holder.firstElementChild);
+    const root = holder.firstElementChild;
+    const pages = paginateQuoteDoc(root);
     await loadImages(holder);
     if (!pages.length) throw new Error('La cotización no contiene hojas.');
     let pdf = null;
+    let drift = 0;
     for (const page of pages) {
+      // La captura copia solo el nodo que recibe: va con su contenedor para no perder los estilos.
+      const sheet = root.cloneNode(false);
+      sheet.append(page.cloneNode(true));
       if (page.scrollWidth > A4.width + 1) throw new Error('El contenido excede el ancho de la hoja.');
       const canvasOptions = { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: Math.max(window.innerWidth, A4.width), windowHeight: Math.max(window.innerHeight, A4.height), scrollX: 0, scrollY: 0 };
       const worker = html2pdf().set({ margin: 0, image: { type: 'jpeg', quality: 0.95 }, html2canvas: canvasOptions,
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: [] } }).from(page);
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: [] } }).from(sheet);
       let overlay = null;
       try {
         await worker.toContainer();
@@ -53,6 +58,8 @@ export async function buildQuotePdf(doc) {
         Object.assign(overlay.style, { position: 'fixed', left: '0', top: '0', right: 'auto', bottom: 'auto', width: `${A4.width}px`, height: `${A4.height}px`, margin: '0', padding: '0', border: '0', overflow: 'visible', pointerEvents: 'none' });
         Object.assign(capture.style, { position: 'absolute', left: '0', top: '0', right: 'auto', bottom: 'auto', margin: '0', padding: '0', border: '0', width: `${A4.width}px`, minWidth: `${A4.width}px`, maxWidth: `${A4.width}px`, height: `${A4.height}px`, overflow: 'hidden', transform: 'none' });
         await worker.set({ html2canvas: { ...canvasOptions, x: 0, y: 0, width: A4.width, height: A4.height } }).toCanvas();
+        const height = (x) => [...x.querySelectorAll('.hoja > *')].reduce((n, y) => n + y.offsetHeight, 0);
+        drift = Math.max(drift, Math.abs(height(capture) - [...page.children].reduce((n, y) => n + y.offsetHeight, 0)));
         const canvas = await worker.get('canvas');
         if (!canvas?.width || !canvas?.height) throw new Error('No se pudo capturar una hoja de la cotización.');
         if (!pdf) {
@@ -65,7 +72,7 @@ export async function buildQuotePdf(doc) {
         }
       } finally { overlay?.remove(); }
     }
-    return { pdf, pages: pages.length };
+    return { pdf, pages: pages.length, drift };
   } finally { holder.remove(); }
 }
 

@@ -48,7 +48,8 @@ try {
     if (!pages.at(-1).querySelector('.d-cierre')) problems.push('el cierre no está en la última hoja');
     if (root.querySelectorAll('.d-cierre').length !== 1) problems.push('cierre repetido');
     holder.remove();
-    const { pdf, pages: count } = await buildQuotePdf(doc);
+    const { pdf, pages: count, drift } = await buildQuotePdf(doc);
+    if (drift > 2) problems.push('la captura del PDF no conserva los estilos de la hoja: ' + drift + ' px de diferencia');
     if (count !== pages.length || pdf.getNumberOfPages() !== pages.length) problems.push('el PDF tiene ' + pdf.getNumberOfPages() + ' hojas y el documento ' + pages.length);
     if (document.querySelector('.quote-pdf-holder, .html2pdf__overlay')) problems.push('quedaron restos de la captura en la página');
     return { name, pages: pages.length, problems, data: pdf.output('datauristring').split(',').pop() };

@@ -356,7 +356,9 @@ export function paginateQuoteDoc(root) {
     page = make('article', 'hoja');
     main = make('main');
     if (top) page.append(top);
-    page.append(main, make('footer', 'd-pie'));
+    const foot = make('footer', 'd-pie');
+    foot.innerHTML = '<span>&nbsp;</span>'; // reserva su alto desde el principio
+    page.append(main, foot);
     root.append(page);
     pages.push(page);
   };

@@ -4,7 +4,7 @@ import { defenderListPrice, defenderQuantity, defenderTotals, isDefenderSoftware
 const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const line = (code, name, periodicity, quantity, unitPrice, off = 0) => {
   const subtotal = r2(quantity * unitPrice), discount = r2(subtotal * off);
-  return { id: code, code, name, periodicity, quantity, unitPrice, subtotal, discount, total: r2(subtotal - discount), description: '' };
+  return { id: code, priceListItemId: 'i-' + code, code, name, periodicity, quantity, unitPrice, subtotal, discount, total: r2(subtotal - discount), description: '' };
 };
 const totals = (lines, months, { vat = 0.19, change } = {}) => {
   const sum = (xs) => { const subtotal = r2(xs.reduce((n, x) => n + x.subtotal, 0)), discount = r2(xs.reduce((n, x) => n + x.discount, 0)), net = r2(subtotal - discount), iva = r2(net * vat);
@@ -50,7 +50,7 @@ export function defender({ users = 52, months = 12, billing = 'mensual', company
     ufValue: 40000, ufDate: '2026-12-24', productConfig: { billing, sites: 1, users, deployment: 'saas', install: true, hours: 16, delivery: '45 días', conditions: 'auto', ...product },
     softwareTiers: DEFENDER_PRICES.filter((x) => isDefenderSoftware(x[0])).map(([code, name, price]) => ({ code, name, price })),
     lines: rows.map((x) => { const software = isDefenderSoftware(x.code), unitPrice = single ? x.base * (software ? months : 1) : software ? x.base : x.base / months, subtotal = r2(unitPrice * x.quantity);
-      return { ...x, periodicity: single ? 'unico' : 'mensual', unitPrice, subtotal, discount: 0, total: subtotal, description: '' }; }),
+      return { ...x, id: x.code, priceListItemId: 'i-' + x.code, periodicity: single ? 'unico' : 'mensual', unitPrice, subtotal, discount: 0, total: subtotal, description: '' }; }),
     totals: { setup: money(single ? t.net : 0), monthly: money(single ? 0 : t.monthly), projection: Array.from({ length: months }, (_, i) => ({ month: i + 1, ...money(single ? (i ? 0 : t.net) : t.monthly) })), contract: money(t.net) } };
 }
 export const scenarios = { ots, otsSmall, otsStress, absorbed, neoff, defender: defender(), defenderUnico: defender({ users: 45, months: 24, billing: 'unico' }) };
