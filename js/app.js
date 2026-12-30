@@ -8,9 +8,6 @@ import {
   INDUSTRIES,
   LOSS_REASONS,
   MODULES,
-  PAYMENT_METHODS,
-  PAYMENT_TERMS,
-  QUOTE_STATUSES,
   REMARKETING_REASONS,
   SOURCES,
   STAGE_TEMPLATE,
@@ -64,39 +61,40 @@ import {
 } from './store.js';
 import {
   buildQuoteEmail,
-  buildQuoteOptionalItems,
   clearLocal as quotesClearLocal,
   deletePriceList,
   deletePriceListItem,
   deleteQuote,
+  deleteQuoteAll,
   getPriceList,
   getPriceListItem,
   getQuote,
   hydrate as quotesHydrate,
   importPriceList,
-  itemsOfPriceList,
   onChange as onQuotesChange,
-  previewQuote,
   savePriceListItem,
-  saveQuote,
+  productOfQuote,
   registerQuoteAcceptance,
+  setQuoteStatus,
   startRealtime as quotesStartRealtime,
   state as quoteState,
   stopRealtime as quotesStopRealtime,
   updatePriceList,
+  updatePriceListPrices,
   uploadPriceListLogo,
-  versionsOf,
-  quoteFamilyOf
+  versionsOf
 } from './quotes.js';
-import { fetchQuoteRate, formatQuoteRate, parseQuoteRate } from './quote-rates.js';
-import { DEFENDER_DEFAULT, defenderConfig, defenderPriceListName, defenderPriceListItems, defenderQuoteLines, defenderNotes, DEFENDER_SOURCE, updateDefenderConfig, isDefender2026List } from './defender-pricing.js';
-import { mountQuoteCatalog } from './quote-rich-picker.js';
-import { readOptionalQuoteData, writeOptionalQuoteData } from './quote-optionals.js';
-import { ensureQuoteFormControls, ensurePriceItemDescription } from './quote-form-compat.js';
-import { addQuotePdfFooters } from './quote-pdf-cleanup.js';
-import { composeQuotePages } from './quote-pdf-roadmap.js';
+import { defenderBasePrice, defenderListPrice, isDefenderCode } from './quote-products.js';
+import {
+  askQuote, canManageQuote, mountQuoteDialogs, quoteCompany, quoteViewHtml, quoteViewSubtitle, renderQuotes, sellerContact, softwareTiers
+} from './quote-ui.js';
+import { quoteDocHtml } from './quote-document.js';
+import { ensurePriceItemDescription } from './quote-form-compat.js';
+import { initQuoteEditor, openQuoteEditor, quoteEditorActions, showQuotePages } from './quote-editor.js';
+import { downloadQuotePdf } from './quote-pdf.js';
 import { downloadQuoteWord } from './quote-word-export.js';
-import { downloadPriceListCsv, downloadPriceListXlsx, downloadAllPriceListsXlsx } from './price-list-export.js';
+import { downloadDefenderXlsx } from './quote-defender-excel.js';
+import { downloadPriceListCsv, downloadPriceListXlsx } from './price-list-export.js';
 import { isAdmin, isReadOnly, isSuper, onAuthChange, resetPassword, session, signIn, signOut, signUp } from './auth.js';
 import { canAccessView, firstAccessibleView } from './access.js';
 import { supabase } from './supabase.js';
@@ -133,19 +131,13 @@ import {
 import {
   fillTemplate,
   filterPipeline,
-  quoteDiscountsHtml,
-  renderDefenderSummaryHtml,
   quoteDocFromSaved,
-  quoteDocHtml,
-  quoteLinesHtml,
-  quoteOptionalLinesHtml,
   renderDashboard,
   renderImplementation,
   renderLeadDetail,
   renderLeads,
   renderPipeline,
   renderProfile,
-  renderQuotes,
   renderRemarketing,
   renderSettings,
   renderTemplates,
@@ -166,8 +158,7 @@ import {
   nowISO,
   openExternal,
   todayISO,
-  toast,
-  uid
+  toast
 } from './utils.js';
 import { callSetup, clearCalls, createCallToken, disableCallToken, initCalls, refreshCallSetup, scheduleCallCheck, trackCall } from './calls.js';
 
@@ -245,12 +236,13 @@ const ui = {
   templateLead: '',
   templateChannel: '',
   templateOpen: '',
+  quoteProduct: 'ots',
   quotesView: 'list',
-  quoteFilters: { status: '' },
+  quoteFilters: { status: '', query: '' },
   priceListId: '',
+  priceEdit: '',
   auditFilters: { query: '', entity: '', action: '' },
-  settingsSection: 'home',
-  quoteBuilder: null
+  settingsSection: 'home'
 };
 
 
@@ -273,7 +265,7 @@ function navigationSnapshot() {
     ui: {
       taskTab: ui.taskTab, pipelineView: ui.pipelineView,
       pipelineSort: ui.pipelineSort, pipelineFilters: ui.pipelineFilters,
-      leadFilters: ui.leadFilters, quotesView: ui.quotesView,
+      leadFilters: ui.leadFilters, quotesView: ui.quotesView, quoteProduct: ui.quoteProduct,
       quoteFilters: ui.quoteFilters, settingsSection: ui.settingsSection,
       templateChannel: ui.templateChannel, templateOpen: ui.templateOpen,
       templateLead: ui.templateLead
@@ -324,7 +316,7 @@ function applySavedNavigation(saved) {
   if (canAccessView(saved.view)) ui.view = saved.view;
   const savedUi = saved.ui && typeof saved.ui === 'object' ? saved.ui : {};
   for (const key of ['taskTab','pipelineView','pipelineSort','pipelineFilters','leadFilters',
-    'quotesView','quoteFilters','settingsSection','templateChannel','templateOpen','templateLead']) {
+    'quotesView','quoteProduct','quoteFilters','settingsSection','templateChannel','templateOpen','templateLead']) {
     if (savedUi[key] !== undefined && savedUi[key] !== null &&
         typeof savedUi[key] === typeof ui[key]) ui[key] = savedUi[key];
   }
@@ -447,7 +439,7 @@ function crmHistoryRoute(saved) {
   return JSON.stringify([
     saved.view,
     saved.view === 'settings' ? u.settingsSection : '',
-    saved.view === 'quotes' ? [u.quotesView, u.quotesView === 'lists' ? u.priceListId : ''] : '',
+    saved.view === 'quotes' ? [u.quoteProduct, u.quotesView, u.quotesView === 'lists' ? u.priceListId : ''] : '',
     saved.view === 'dashboard' ? u.taskTab : '',
     saved.view === 'pipeline' ? u.pipelineView : '',
     saved.lobbyTab,
@@ -664,10 +656,6 @@ function fillStaticSelects() {
   $('moduleChecks').innerHTML = MODULES.map(
     (v) => `<label><input type="checkbox" value="${escapeHtml(v)}"> ${escapeHtml(v)}</label>`
   ).join('');
-  $('quoteStatusField').innerHTML = QUOTE_STATUSES.filter(s=>s.id!=='aceptada').map((s) => `<option value="${s.id}">${escapeHtml(s.label)}</option>`).join('');
-  const choose = '<option value="">— Seleccione —</option>';
-  $('quotePaymentMethod').innerHTML = choose + PAYMENT_METHODS.map((m) => `<option value="${m.id}">${escapeHtml(m.label)}</option>`).join('');
-  $('quotePaymentTerms').innerHTML = choose + PAYMENT_TERMS.map((t) => `<option value="${t.id}">${escapeHtml(t.label)}</option>`).join('');
 }
 
 function fillOwnerSelect(selectedName = '', selectedId = '') {
@@ -1658,15 +1646,6 @@ async function submitTemplatePack(ev) {
 
 /* ---------- Cotizador ---------- */
 
-// El borrador vive en ui.quoteBuilder. Los montos nunca se calculan aquí: cada
-// cambio pide quote_preview al servidor (mismo cálculo que save_quote) y se
-// pinta lo que devuelve. Las líneas se identifican por `ref` para que los
-// descuentos por línea sigan apuntando bien aunque se quiten otras líneas.
-
-const quoteRef = () => uid().slice(0, 8);
-let quotePreviewTimer = null;
-let quotePreviewSeq = 0;
-
 const DEFAULT_QUOTE_COMMERCIAL_INFO = [
   'Implementación guiada por 1 mes',
   'Marketing conjunto incluido (opcional)'
@@ -1689,894 +1668,6 @@ function issuerProfileFromFields(prefix) {
     email: value('Email'),
     website: value('Website')
   };
-}
-
-const activePriceLists = () => quoteState.priceLists.filter((l) => l.status === 'vigente');
-const defenderListMonths = (listId) => {
-  const name = getPriceList(listId)?.name || '';
-  const match = name.match(/^TaskFlow Defender · (?:referencia Las Condes|arriendo mensual|diciembre 2026) · (12|24|36) meses$/);
-  return match ? Number(match[1]) : null;
-};
-const listItemOf = (id) => getPriceListItem(id);
-
-function earlyDataFromNotes(notes = '') {
-  const match = notes.match(/\[\[TF_EARLY:(.*?)\]\]/);
-  if (!match) return { notes, early: null };
-  try { return { notes: notes.replace(match[0], '').trim(), early: JSON.parse(decodeURIComponent(match[1])) }; }
-  catch { return { notes, early: null }; }
-}
-function earlyDataFromForm() {
-  if ($('quoteMode').value !== 'early') return null;
-  return { days: Math.max(0, Number($('quoteEarlyDays').value || 0)), pilotPrice: Math.max(0, Number($('quoteEarlyPilotPrice').value || 0)), benefit: $('quoteEarlyBenefit').value, scope: $('quoteEarlyScope').value.trim(), conditions: $('quoteEarlyConditions').value.trim() };
-}
-function syncEarlyFields() {
-  const el = $('quoteEarlyFields');
-  el.hidden = $('quoteMode').value !== 'early';
-  el.style.display = el.hidden ? 'none' : 'block';
-}
-function readQuoteHeader() {
-  ensureQuoteFormControls();
-  const b = ui.quoteBuilder;
-  const lead = getLead($('quoteLeadId').value);
-  Object.assign(b, {
-    leadId: lead?.id || '',
-    priceListId: $('quotePriceList').value,
-    currency: $('quoteCurrency').value,
-    absorbIva: $('quoteCurrency').value === 'USD' && $('quoteAbsorbIva').checked,
-    sellerName: $('quoteSellerName').value.trim(),
-    ufValue: parseQuoteRate($('quoteUfValue').value),
-    usdValue: parseQuoteRate($('quoteUsdValue').value),
-    quoteDate: $('quoteDate').value,
-    validUntil: $('quoteValidUntil').value,
-    contractMonths: Number($('quoteContractMonths').value || 0),
-    status: $('quoteStatusField').value,
-    paymentMethod: $('quotePaymentMethod').value,
-    paymentTerms: $('quotePaymentTerms').value,
-    notes: $('quoteNotes').value.trim(),
-    early: earlyDataFromForm(),
-    client: {
-      company: lead?.company || $('quoteClientCompany').value.trim(),
-      rut: lead?.rut || $('quoteClientRut').value.trim(),
-      contact: $('quoteContactName').value.trim(),
-      role: $('quoteContactRole').value.trim(),
-      phone: $('quoteContactPhone').value.trim(),
-      email: $('quoteContactEmail').value.trim()
-    }
-  });
-}
-
-function fillQuoteLeadFields(lead, withContact, client = {}) {
-  $('quoteClientCompanyField').hidden = Boolean(lead);
-  $('quoteClientCompany').value = lead?.company || client.company || '';
-  $('quoteClientRut').readOnly = Boolean(lead);
-  $('quoteClientRut').value = lead?.rut || client.rut || '';
-  if (!withContact) return;
-  $('quoteContactName').value = lead?.contact || client.contact || '';
-  $('quoteContactRole').value = lead?.role || client.role || '';
-  $('quoteContactPhone').value = lead?.phone || client.phone || '';
-  $('quoteContactEmail').value = lead?.email || client.email || '';
-}
-
-function fillQuoteServiceOptions() {
-  const b = ui.quoteBuilder;
-  const list = getPriceList(b.priceListId);
-  const items = itemsOfPriceList(b.priceListId).filter(it => it.active);
-  const lines = $('quoteLinesRoot');
-  let host = $('quoteCatalogRoot');
-  if (!host) {
-    const catalog = document.createElement('section');
-    catalog.className = 'quote-section quote-catalog-section';
-    catalog.innerHTML = '<h4>Catálogo de servicios</h4><p class="muted quote-hint">Agrega una unidad con +. Los opcionales se muestran en la propuesta, pero no se suman al contrato.</p><div id="quoteCatalogRoot"></div>';
-    lines.closest('section').insertAdjacentElement('beforebegin', catalog);
-    host = $('quoteCatalogRoot');
-  }
-  // Conservar los controles anteriores como compatibilidad, sin mostrarlos.
-  for (const id of ['quoteAddService','quoteOptionalService']) {
-    const select = $(id);
-    if (!select) continue;
-    select.innerHTML = items.map(it => `<option value="${escapeHtml(it.id)}">${escapeHtml(it.name)}</option>`).join('');
-    const row = select.closest('.quote-add-row');
-    if (row) { row.hidden = true; row.style.display = 'none'; }
-  }
-  mountQuoteCatalog(host, items, list?.currency || 'UF').update(b);
-}
-
-/** Mismo formato que quoteDocFromSaved, armado desde el borrador y su último cálculo. */
-function builderDoc() {
-  const b = ui.quoteBuilder;
-  const calc = b.calc;
-  const list = getPriceList(b.priceListId);
-  const lines = (calc?.items || []).map((ci) => {
-    const cl = calc.lines.find((l) => l.ref === ci.ref) || {};
-    return {
-      code: ci.code,
-      name: ci.name,
-      category: getPriceListItem(ci.price_list_item_id)?.category || '',
-      description: getPriceListItem(ci.price_list_item_id)?.description || '',
-      periodicity: ci.periodicity,
-      quantity: ci.quantity,
-      unitPrice: ci.unit_price,
-      subtotal: cl.subtotal,
-      discount: cl.discount,
-      total: cl.total,
-      discountMonths: cl.discount_months
-    };
-  });
-  return {
-    number: b.number,
-    version: b.version,
-    status: b.status,
-    owner: b.sellerName || b.owner,
-    currency: b.currency,
-    absorbIva: b.absorbIva === true,
-    ufValue: b.ufValue,
-    ufDate: b.ufDate,
-    usdValue: b.usdValue,
-    usdDate: b.usdDate,
-    quoteDate: b.quoteDate,
-    validUntil: b.validUntil,
-    contractMonths: b.contractMonths,
-    paymentMethod: b.paymentMethod,
-    paymentTerms: b.paymentTerms,
-    notes: b.notes,
-    early: b.early,
-    client: b.client,
-    issuer: list?.issuerProfile || {},
-    commercialInfo: list?.commercialInfo || [],
-    lines,
-    optionalItems: buildQuoteOptionalItems(b),
-    totals: calc || {}
-  };
-}
-
-function renderQuoteSummary() {
-  const b = ui.quoteBuilder;
-  $('quoteLinesRoot').innerHTML = quoteLinesHtml(b);
-  $('quoteOptionalLinesRoot').innerHTML = quoteOptionalLinesHtml(b);
-  $('quoteCatalogRoot')?._quoteCatalog?.update(b);
-  if (b.calcError) {
-    $('quoteSummaryRoot').innerHTML = `<p class="import-error">${escapeHtml(b.calcError)}</p>`;
-    return;
-  }
-  if (!b.calc) {
-    $('quoteSummaryRoot').innerHTML = '<p class="muted">Calculando…</p>';
-    return;
-  }
-
-  const cur = b.currency || 'UF';
-  const money = (value) => fmtCurrency(Number(value || 0), cur);
-  const list = getPriceList(b.priceListId);
-  const company = list?.issuerProfile?.commercialName || list?.issuerProfile?.legalName || 'Empresa emisora no configurada';
-  $('quoteSummaryRoot').innerHTML = `
-    <div class="quote-builder-summary">
-      <div><span>Empresa emisora</span><strong>${escapeHtml(company)}</strong></div>
-      <div><span>Habilitación</span><strong>${money(b.calc.setup?.total)}</strong></div>
-      <div><span>Mensual mes 1</span><strong>${money(b.calc.monthly?.total)}</strong></div>
-      <div class="quote-builder-summary-total"><span>Total contrato</span><strong>${money(b.calc.contract?.total)}</strong></div>
-    </div>
-    <p class="muted quote-builder-preview-hint">Usa “Previsualizar” para revisar el documento completo antes de guardar.</p>`;
-}
-
-function renderQuoteDiscounts() {
-  $('quoteDiscountsRoot').innerHTML = quoteDiscountsHtml(ui.quoteBuilder);
-  syncQuoteDiscountInputs();
-}
-
-function syncQuoteDiscountInputs() {
-  const b = ui.quoteBuilder;
-  const target = $('quoteDiscTarget')?.value || '';
-  const kind = $('quoteDiscKind')?.value || '';
-  if (!target) return;
-  const ref = target.startsWith('line:') ? target.slice(5) : '';
-  const line = b.items.find((it) => it.ref === ref);
-  const isSetup = target === 'setup_total' || listItemOf(line?.priceListItemId)?.periodicity === 'unico';
-  $('quoteDiscMonths').disabled = isSetup;
-  if (isSetup) $('quoteDiscMonths').value = '';
-  $('quoteDiscValue').disabled = kind === 'free';
-  if (kind === 'free') $('quoteDiscValue').value = '';
-  $('quoteDiscValue').placeholder = kind === 'percent' ? '%' : kind === 'free' ? '—' : b.currency === 'CLP' ? '$' : b.currency === 'USD' ? 'US$' : 'UF';
-}
-
-function scheduleQuotePreview() {
-  clearTimeout(quotePreviewTimer);
-  quotePreviewTimer = setTimeout(runQuotePreview, 300);
-}
-
-function validateDefenderPreview(b, calc) {
-  if (!isDefender2026List(getPriceList(b.priceListId)?.name)) return;
-  const expected = b.items.reduce((sum, it) => sum + Number(listItemOf(it.priceListItemId)?.price || 0) * Number(it.quantity), 0);
-  if (Math.abs(Number(calc.monthly?.subtotal) - expected) > 0.0001) {
-    throw new Error('El servidor no conserva la precisión de las cuotas Defender. Aplica la migración de diciembre 2026 antes de emitir.');
-  }
-}
-
-async function runQuotePreview() {
-  const b = ui.quoteBuilder;
-  if (!b || !$('quoteDialog').open) return;
-  readQuoteHeader();
-  const seq = ++quotePreviewSeq;
-  if (!b.priceListId || !b.items.length) {
-    b.calc = null;
-    b.calcError = b.priceListId ? 'Agrega al menos una línea de servicio para ver el resumen.' : 'Elige una lista de precios.';
-    renderQuoteSummary();
-    return;
-  }
-  try {
-    const calc = await previewQuote(b);
-    validateDefenderPreview(b, calc);
-    if (seq !== quotePreviewSeq || ui.quoteBuilder !== b) return;
-    Object.assign(b, { calc, calcError: '' });
-  } catch (err) {
-    if (seq !== quotePreviewSeq || ui.quoteBuilder !== b) return;
-    Object.assign(b, { calc: null, calcError: err.message || 'No se pudo calcular la cotización.' });
-  }
-  renderQuoteSummary();
-}
-
-/** Solo exigir los indicadores que se necesitan para convertir entre las dos monedas. */
-function quoteRatesNeeded() {
-  const b = ui.quoteBuilder;
-  const source = getPriceList(b?.priceListId)?.currency;
-  const target = b?.currency;
-  const conversion = Boolean(source && target && source !== target);
-  return {
-    uf: (conversion && (source === 'UF' || target === 'UF')) || isDefender2026List(getPriceList(b?.priceListId)?.name),
-    usd: conversion && (source === 'USD' || target === 'USD')
-  };
-}
-
-function syncQuoteAbsorbIvaField() {
-  ensureQuoteFormControls();
-  const b = ui.quoteBuilder;
-  const usd = b?.currency === 'USD';
-  $('quoteAbsorbIvaField').hidden = !usd;
-  if (!usd) {
-    $('quoteAbsorbIva').checked = false;
-    if (b) b.absorbIva = false;
-  }
-}
-
-function syncQuoteRateFields() {
-  const needed = quoteRatesNeeded();
-  $('quoteUfField').hidden = !needed.uf;
-  $('quoteUsdField').hidden = !needed.usd;
-  return needed;
-}
-
-async function loadQuoteUsd({ force = false } = {}) {
-  const b = ui.quoteBuilder;
-  if (!b || !quoteRatesNeeded().usd || (b.usdManual && !force)) return;
-  const date = $('quoteDate').value || todayISO();
-  const inputBefore = $('quoteUsdValue').value;
-  $('quoteUsdHint').textContent = '· consultando fuentes…';
-  const rate = await fetchQuoteRate('dolar', date);
-  // Nunca sobrescribir lo que escribió la persona mientras se consultaban los valores.
-  if (ui.quoteBuilder !== b || $('quoteDate').value !== date || $('quoteUsdValue').value !== inputBefore || (b.usdManual && !force)) return;
-  if (rate) {
-    $('quoteUsdValue').value = formatQuoteRate(rate.value);
-    Object.assign(b, { usdValue: rate.value, usdDate: rate.date, usdManual: false });
-    $('quoteUsdHint').textContent = `· ${rate.source} · ${fmtDate(rate.date)}${rate.date !== date ? ' (último día publicado)' : ''}`;
-  } else if (!b.usdManual) {
-    $('quoteUsdHint').textContent = '· sin respuesta: ingresa el valor manualmente';
-  }
-  scheduleQuotePreview();
-}
-
-function loadQuoteRates() {
-  const needed = syncQuoteRateFields();
-  if (needed.uf) loadQuoteUf();
-  if (needed.usd) loadQuoteUsd();
-  scheduleQuotePreview();
-}
-
-async function loadQuoteUf({ force = false } = {}) {
-  const b = ui.quoteBuilder;
-  if (!b || !quoteRatesNeeded().uf || (b.ufManual && !force)) return;
-  const date = $('quoteDate').value || todayISO();
-  const inputBefore = $('quoteUfValue').value;
-  $('quoteUfHint').textContent = '· consultando fuentes…';
-  const rate = await fetchQuoteRate('uf', date);
-  if (ui.quoteBuilder !== b || $('quoteDate').value !== date || $('quoteUfValue').value !== inputBefore || (b.ufManual && !force)) return;
-  if (rate) {
-    $('quoteUfValue').value = formatQuoteRate(rate.value);
-    Object.assign(b, { ufValue: rate.value, ufDate: rate.date, ufManual: false });
-    $('quoteUfHint').textContent = `· ${rate.source} · ${fmtDate(rate.date)}${rate.date !== date ? ' (último día publicado)' : ''}`;
-  } else if (!b.ufManual) {
-    $('quoteUfHint').textContent = '· sin respuesta: ingresa el valor manualmente';
-  }
-  scheduleQuotePreview();
-}
-
-/** Al cambiar de lista, cada línea se busca por código en la nueva; las que no existan se quitan. */
-function remapQuoteItems(newListId) {
-  const b = ui.quoteBuilder;
-  const target = itemsOfPriceList(newListId).filter((it) => it.active);
-  const dropped = [];
-  b.items = b.items.filter((it) => {
-    const code = listItemOf(it.priceListItemId)?.code;
-    const match = target.find((x) => x.code === code);
-    if (match) it.priceListItemId = match.id;
-    else dropped.push(it.ref);
-    return Boolean(match);
-  });
-  b.discounts = b.discounts.filter((d) => d.scope !== 'line' || !dropped.includes(d.itemRef));
-  const beforeOptional = b.optionalItems.length;
-  b.optionalItems = b.optionalItems.filter((it) => {
-    const code = listItemOf(it.priceListItemId)?.code || it.code;
-    const match = target.find((x) => x.code === code);
-    if (match) it.priceListItemId = match.id;
-    return Boolean(match);
-  });
-  return dropped.length + (beforeOptional - b.optionalItems.length);
-}
-
-function openQuoteBuilder(leadId = '', baseId = '', { alternative = false } = {}) {
-  if (isReadOnly()) return toast('Tu perfil es de solo lectura.', 'error');
-  // La PWA puede cargar JS nuevo sobre HTML anterior: reponer campos antes de usarlos.
-  ensureQuoteFormControls();
-  const base = baseId ? getQuote(baseId) : null;
-  const asAlternative = alternative === true && Boolean(base);
-  const targetLeadId = base?.leadId || leadId;
-  if (targetLeadId && !canEditLeadLocally(targetLeadId)) return toast('Solo puedes cotizar oportunidades asignadas a ti.', 'error');
-  if (base && !isAdmin() && base.ownerId !== session.user?.id) return toast('Solo quien creó esta cotización puede generar una nueva versión.', 'error');
-  if (base && !base.isCurrent) return toast('Solo se puede editar la versión vigente de la cotización.', 'error');
-  const lists = activePriceLists();
-  if (!lists.length) {
-    return toast(isAdmin() ? 'Primero carga una lista de precios en "Listas de precios".' : 'No hay listas de precios vigentes. Pide a un administrador que cargue una.', 'error');
-  }
-
-  const lead = getLead(targetLeadId);
-  const existingOptionals = readOptionalQuoteData(base?.notes || '');
-  const previousEarly = earlyDataFromNotes(existingOptionals.notes);
-  const refByItemId = new Map();
-  const items = (base?.items || [])
-    .filter((it) => it.priceListItemId && listItemOf(it.priceListItemId))
-    .map((it) => {
-      const ref = quoteRef();
-      refByItemId.set(it.id, ref);
-      return { ref, priceListItemId: it.priceListItemId, quantity: it.quantity };
-    });
-  const discounts = (base?.discounts || [])
-    .filter((d) => d.scope !== 'line' || refByItemId.has(d.quoteItemId))
-    .map((d) => ({ scope: d.scope, itemRef: d.scope === 'line' ? refByItemId.get(d.quoteItemId) : '', kind: d.kind, value: d.value, months: d.months }));
-
-  const b = (ui.quoteBuilder = {
-    baseId: asAlternative ? '' : baseId,
-    alternativeOfRootId: asAlternative
-      ? (base.alternativeOfRootId || base.rootId)
-      : (base?.alternativeOfRootId || ''),
-    isNewAlternative: asAlternative,
-    sourceNumber: asAlternative ? base.number : '',
-    number: asAlternative ? '' : (base?.number || ''),
-    version: base && !asAlternative ? Math.max(...versionsOf(base.rootId).map((q) => q.version)) + 1 : 1,
-    owner: base?.owner || session.profile?.name || '',
-    sellerName: base?.sellerName || base?.owner || session.profile?.name || '',
-    leadId: lead?.id || '',
-    priceListId: base?.priceListId || lists[0].id,
-    currency: base?.currency || 'UF',
-    absorbIva: base?.absorbIva === true && base?.currency === 'USD',
-    ufValue: null,
-    ufDate: '',
-    ufManual: false,
-    usdValue: null,
-    usdDate: '',
-    usdManual: false,
-    quoteDate: todayISO(),
-    validUntil: addDaysISO(todayISO(), 7),
-    contractMonths: base?.contractMonths || 12,
-    status: asAlternative || base?.status === 'aceptada' ? 'borrador' : (base?.status || 'borrador'),
-    paymentMethod: base?.paymentMethod || '',
-    paymentTerms: base?.paymentTerms || '',
-    notes: previousEarly.notes,
-    early: previousEarly.early,
-    client: base?.client || {},
-    items,
-    optionalItems: (base?.optionalItems || existingOptionals.items).map((it) => ({ ...it })),
-    discounts,
-    calc: null,
-    calcError: ''
-  });
-
-  // La lista original puede haberse archivado: se pasa a una vigente buscando cada servicio por código.
-  let dropped = (base?.items.length || 0) - items.length;
-  if (!lists.some((l) => l.id === b.priceListId)) {
-    const from = getPriceList(b.priceListId);
-    b.priceListId = lists[0].id;
-    dropped += remapQuoteItems(b.priceListId);
-    toast(`La lista "${from?.name || 'original'}" ya no está vigente; se usó "${lists[0].name}".`);
-  }
-  if (dropped > 0) toast(`${dropped} línea(s) no existen en la lista vigente y se quitaron.`, 'error');
-
-  $('quoteBaseId').value = b.baseId;
-  $('quoteDialogTitle').textContent = asAlternative
-    ? `Nueva alternativa de ${base.number || 'cotización'}`
-    : base ? `Editar cotización ${base.number || ''}` : 'Nueva cotización';
-  $('quoteDialogSubtitle').textContent = asAlternative
-    ? 'Se creará otra cotización con número propio. La original seguirá disponible, sin cambios.'
-    : base
-      ? `Guardar crea la versión ${b.version}; la anterior queda en el historial.`
-      : 'Elige una empresa del CRM o ingresa una nueva, agrega servicios y descuentos.';
-  $('quoteNumberBadge').textContent = asAlternative ? 'Opción nueva' : (base?.number || 'N° al guardar');
-  $('quoteLeadId').innerHTML = leadOptions(b.leadId) +
-    '<option value="__external__">+ Cotizar a empresa no registrada en el CRM</option>';
-  $('quoteLeadId').value = b.leadId || '__external__';
-  $('quoteLeadId').disabled = Boolean(base || leadId);
-  // Lista de sugerencias: también se admiten nombres no registrados en el CRM.
-  const sellers = [...new Set(
-    state.team.filter((member) => member.active && member.name?.trim()).map((member) => member.name.trim())
-  )].sort((a, b) => a.localeCompare(b, 'es'));
-  $('quoteSellerOptions').innerHTML = sellers
-    .map((name) => `<option value="${escapeHtml(name)}"></option>`)
-    .join('');
-  $('quoteSellerName').value = b.sellerName;
-  fillQuoteLeadFields(lead, !base, b.client);
-  // Las alternativas son opciones para la misma empresa, no nuevos clientes.
-  $('quoteClientCompany').readOnly = asAlternative;
-  if (base) {
-    $('quoteContactName').value = base.client?.contact || '';
-    $('quoteContactRole').value = base.client?.role || '';
-    $('quoteContactPhone').value = base.client?.phone || '';
-    $('quoteContactEmail').value = base.client?.email || '';
-  }
-  $('quotePriceList').innerHTML = lists.map((l) => {
-    const issuerName = l.issuerProfile?.commercialName || l.issuerProfile?.legalName || '';
-    const label = [l.name, issuerName].filter(Boolean).join(' · ');
-    return `<option value="${l.id}">${escapeHtml(label)} (${l.currency})</option>`;
-  }).join('');
-  $('quotePriceList').value = b.priceListId;
-  $('quoteCurrency').value = b.currency;
-  $('quoteAbsorbIva').checked = b.absorbIva;
-  syncQuoteAbsorbIvaField();
-  $('quoteUfValue').value = '';
-  $('quoteUsdValue').value = '';
-  $('quoteUsdHint').textContent = '';
-  $('quoteUfHint').textContent = '';
-  $('quoteDate').value = b.quoteDate;
-  $('quoteValidUntil').value = b.validUntil;
-  $('quoteContractMonths').value = b.contractMonths;
-  $('quoteStatusField').value = b.status;
-  $('quotePaymentMethod').value = b.paymentMethod;
-  $('quotePaymentTerms').value = b.paymentTerms;
-  $('quoteNotes').value = b.notes;
-  $('quoteMode').value = b.early ? 'early' : 'standard';
-  $('quoteEarlyDays').value = b.early?.days ?? 60;
-  $('quoteEarlyPilotPrice').value = b.early?.pilotPrice ?? 0;
-  $('quoteEarlyBenefit').value = b.early?.benefit || '40x6';
-  $('quoteEarlyScope').value = b.early?.scope || 'Funcionalidades habilitadas; mantenimiento en desarrollo.';
-  $('quoteEarlyConditions').value = b.early?.conditions || 'Implementación, capacitación, soporte preferencial y retroalimentación.';
-  syncEarlyFields();
-  $('quoteAddQty').value = 1;
-  $('quoteOptionalQty').value = 1;
-  fillQuoteServiceOptions();
-  renderQuoteDiscounts();
-  renderQuoteSummary();
-  $('quoteDialog').showModal();
-  loadQuoteRates();
-}
-
-function handleQuoteFormChange(ev) {
-  if (ev.target?.id === 'quoteMode') syncEarlyFields();
-  const b = ui.quoteBuilder;
-  const el = ev.target;
-  if (!b || !el) return;
-  if (el.closest?.('#quoteCatalogRoot')) return;
-  if (el.dataset.quoteOptionalQty !== undefined) {
-    if (ev.type !== 'change') return;
-    const index = Number(el.dataset.quoteOptionalQty);
-    const line = b.optionalItems[index];
-    if (!line) return;
-    line.quantity = Math.max(1, Math.round(Number(el.value) || 1));
-    return renderQuoteSummary();
-  }
-  if (el.dataset.quoteLineQty) {
-    if (ev.type !== 'change') return;
-    const it = b.items.find((x) => x.ref === el.dataset.quoteLineQty);
-    if (!it) return;
-    it.quantity = Math.max(1, Math.round(Number(el.value) || 1));
-    el.value = it.quantity;
-    $('quoteCatalogRoot')?._quoteCatalog?.update(b);
-    return scheduleQuotePreview();
-  }
-  switch (el.id) {
-    case 'quoteSellerName':
-      b.sellerName = el.value.trim();
-      return;
-    case 'quoteLeadId':
-      if (ev.type === 'change') {
-        b.client = {};
-        fillQuoteLeadFields(getLead(el.value), true);
-      }
-      return scheduleQuotePreview();
-    case 'quotePriceList': {
-      if (ev.type !== 'change') return;
-      const dropped = remapQuoteItems(el.value);
-      b.priceListId = el.value;
-      const defenderTerm = defenderListMonths(b.priceListId);
-      if (defenderTerm) {
-        b.contractMonths = defenderTerm;
-        $('quoteContractMonths').value = defenderTerm;
-      }
-      if (dropped) toast(`${dropped} línea(s) no existen en la nueva lista y se quitaron.`, 'error');
-      fillQuoteServiceOptions();
-      renderQuoteDiscounts();
-      return loadQuoteRates();
-    }
-    case 'quoteUfValue':
-      Object.assign(b, { ufManual: true, ufDate: $('quoteDate').value });
-      $('quoteUfHint').textContent = '· valor manual';
-      if (ev.type === 'change') {
-        const value = parseQuoteRate(el.value);
-        if (value !== null) el.value = formatQuoteRate(value);
-      }
-      return scheduleQuotePreview();
-    case 'quoteUsdValue':
-      Object.assign(b, { usdManual: true, usdDate: $('quoteDate').value });
-      $('quoteUsdHint').textContent = '· valor manual';
-      if (ev.type === 'change') {
-        const value = parseQuoteRate(el.value);
-        if (value !== null) el.value = formatQuoteRate(value);
-      }
-      return scheduleQuotePreview();
-    case 'quoteDate':
-      if (ev.type === 'change') {
-        b.ufManual = false;
-        b.usdManual = false;
-        $('quoteUfValue').value = '';
-        $('quoteUsdValue').value = '';
-        $('quoteUfHint').textContent = '';
-        $('quoteUsdHint').textContent = '';
-        loadQuoteRates();
-      }
-      return;
-    case 'quoteContractMonths': {
-      const term = defenderListMonths(b.priceListId);
-      if (term && Number(el.value) !== term) {
-        el.value = term;
-        toast('Este catálogo Defender tiene cuotas calculadas para ' + term + ' meses. Selecciona otra lista Defender para un plazo diferente.', 'error');
-      }
-      return scheduleQuotePreview();
-    }
-    case 'quoteAbsorbIva':
-      b.absorbIva = b.currency === 'USD' && el.checked;
-      return scheduleQuotePreview();
-    case 'quoteCurrency':
-      if (isDefender2026List(getPriceList(b.priceListId)?.name) && el.value !== 'UF') {
-        el.value = 'UF';
-        toast('Defender diciembre 2026 se cotiza en UF; el CLP es referencial.', 'error');
-      }
-      b.currency = el.value;
-      syncQuoteAbsorbIvaField();
-      renderQuoteDiscounts();
-      return loadQuoteRates();
-    case 'quoteDiscTarget':
-    case 'quoteDiscKind':
-      return syncQuoteDiscountInputs();
-    case 'quoteAddService':
-    case 'quoteOptionalService':
-      return;
-    case 'quoteAddQty':
-    case 'quoteOptionalQty':
-    case 'quoteDiscValue':
-    case 'quoteDiscMonths':
-      return;
-    default:
-      return scheduleQuotePreview();
-  }
-}
-
-function addQuoteLine(itemId = $('quoteAddService').value, qty = Math.max(1, Math.round(Number($('quoteAddQty').value) || 1))) {
-  const b = ui.quoteBuilder;
-  const product = getPriceListItem(itemId);
-  if (!b || !product || !product.active || product.priceListId !== b.priceListId) return toast('Elige un servicio activo de la lista.', 'error');
-  const existing = b.items.find((it) => it.priceListItemId === itemId);
-  if (existing) existing.quantity += qty;
-  else b.items.push({ ref: quoteRef(), priceListItemId: itemId, quantity: qty });
-  $('quoteAddQty').value = 1;
-  renderQuoteDiscounts();
-  renderQuoteSummary();
-  scheduleQuotePreview();
-}
-
-function addQuoteOptional(id = $('quoteOptionalService').value, quantity = Math.max(1, Math.round(Number($('quoteOptionalQty').value) || 1))) {
-  const b = ui.quoteBuilder;
-  if (!b) return;
-  const product = getPriceListItem(id);
-  if (!product || product.priceListId !== b.priceListId || !product.active) {
-    return toast('Selecciona un complemento activo de la lista.', 'error');
-  }
-  const existing = b.optionalItems.find((it) => it.priceListItemId === id);
-  if (existing) existing.quantity += quantity;
-  else b.optionalItems.push({
-    priceListItemId: id, code: product.code, name: product.name,
-    periodicity: product.periodicity, quantity
-  });
-  $('quoteOptionalQty').value = 1;
-  renderQuoteSummary();
-}
-
-function addQuoteDiscount() {
-  const b = ui.quoteBuilder;
-  readQuoteHeader();
-  const target = $('quoteDiscTarget').value;
-  const kind = $('quoteDiscKind').value;
-  const scope = target.startsWith('line:') ? 'line' : target;
-  const itemRef = scope === 'line' ? target.slice(5) : '';
-  const line = b.items.find((it) => it.ref === itemRef);
-  const isSetup = scope === 'setup_total' || listItemOf(line?.priceListItemId)?.periodicity === 'unico';
-  const value = kind === 'free' ? 0 : Number($('quoteDiscValue').value);
-  const months = isSetup || $('quoteDiscMonths').value === '' ? null : Math.round(Number($('quoteDiscMonths').value));
-  if (scope === 'line' && !line) return toast('Elige a qué línea aplica el descuento.', 'error');
-  if (kind !== 'free' && !(value > 0)) return toast('Ingresa un valor mayor que cero.', 'error');
-  if (kind === 'percent' && value > 100) return toast('Un porcentaje no puede superar 100.', 'error');
-  if (months != null && (months < 1 || months > b.contractMonths)) return toast(`Los meses deben estar entre 1 y ${b.contractMonths}.`, 'error');
-  b.discounts.push({ scope, itemRef, kind, value, months });
-  renderQuoteDiscounts();
-  scheduleQuotePreview();
-}
-
-async function submitQuoteBuilder(e) {
-  e.preventDefault();
-  const b = ui.quoteBuilder;
-  if (!b) return;
-  if (isReadOnly()) return toast('Tu perfil es de solo lectura.', 'error');
-  readQuoteHeader();
-  if (!b.leadId && $('quoteLeadId').value !== '__external__') return toast('Selecciona una empresa o elige cotizar sin registrarla.', 'error');
-  if (!b.leadId && !b.client.company) return toast('Ingresa el nombre o razón social de la empresa.', 'error');
-  if (b.leadId && !canEditLeadLocally(b.leadId)) return toast('Solo puedes cotizar oportunidades asignadas a ti.', 'error');
-  if (!b.sellerName || b.sellerName.length > 120) {
-    $('quoteSellerName').focus();
-    return toast('Selecciona o escribe un vendedor de hasta 120 caracteres.', 'error');
-  }
-  if (!b.client.contact) return toast('Ingresa el nombre del contacto.', 'error');
-  if (!b.client.email) return toast('Ingresa el correo del contacto.', 'error');
-  if (!b.paymentMethod) return toast('Selecciona la forma de pago.', 'error');
-  if (!b.paymentTerms) return toast('Selecciona la condición de pago.', 'error');
-  if (!b.items.length) return toast('Agrega al menos una línea de servicio.', 'error');
-  const defenderMonths = defenderListMonths(b.priceListId);
-  if (isDefender2026List(getPriceList(b.priceListId)?.name) && b.currency !== 'UF') return toast('Defender debe cotizarse en UF.', 'error');
-  if (defenderMonths && b.contractMonths !== defenderMonths) {
-    return toast('El plazo de Defender debe coincidir con los ' + defenderMonths + ' meses de la lista de precios.', 'error');
-  }
-  const ratesNeeded = quoteRatesNeeded();
-  if (ratesNeeded.uf && !(b.ufValue > 0)) {
-    $('quoteUfValue').focus();
-    return toast('Ingresa el valor UF en pesos. Ejemplo: 41.258,26.', 'error');
-  }
-  if (ratesNeeded.usd && !(b.usdValue > 0)) {
-    $('quoteUsdValue').focus();
-    return toast('Ingresa el dólar observado en pesos. Puedes escribir 992,66 o 992.66.', 'error');
-  }
-  // Impide guardar valores UF truncados por escribir puntos como separadores.
-  if (ratesNeeded.uf && b.ufValue < 1000) {
-    $('quoteUfValue').focus();
-    return toast('Revisa el valor UF: debe expresarse en pesos, no en unidades ni decimales.', 'error');
-  }
-
-  if (isDefender2026List(getPriceList(b.priceListId)?.name)) {
-    try { validateDefenderPreview(b, await previewQuote(b)); }
-    catch (err) { return toast(err.message, 'error'); }
-  }
-  const pricedOptionals = buildQuoteOptionalItems(b);
-  if (pricedOptionals.length !== b.optionalItems.length) return toast('Revisa la moneda y las tasas de los complementos opcionales.', 'error');
-  const notesWithEarly = b.early ? `${b.notes}\n[[TF_EARLY:${encodeURIComponent(JSON.stringify(b.early))}]]` : b.notes;
-  const saved = await saveQuote({ ...b, notes: writeOptionalQuoteData(notesWithEarly, pricedOptionals) }, b.baseId);
-  if (!saved) return;
-  $('quoteDialog').close();
-  ui.quoteBuilder = null;
-  toast(b.isNewAlternative
-    ? `Alternativa ${saved.number} creada. La cotización original se mantiene vigente.`
-    : `Cotización ${saved.number} guardada${saved.version > 1 ? ` como versión ${saved.version}` : ''}.`);
-}
-
-
-/* ---------- TaskFlow Defender · diciembre 2026 ---------- */
-
-/** La primera carga la hace un administrador a través de la RPC de catálogo existente. */
-async function defenderEnsurePriceList(config) {
-  const name = defenderPriceListName(config);
-  const required = defenderQuoteLines(config);
-  let list = activePriceLists().find((item) => item.name === name);
-  if (!list) {
-    if (!isAdmin()) {
-      toast('Solicita a un administrador que registre primero la lista de TaskFlow Defender para este plazo y modalidad.', 'error');
-      return null;
-    }
-    const added = await importPriceList({
-      name, currency: 'UF',
-      items: defenderPriceListItems(config),
-      sourceFile: DEFENDER_SOURCE
-    });
-    if (!added) return null;
-    list = activePriceLists().find((item) => item.name === name);
-    if (!list) return toast('La lista no aparece todavía. Actualiza el catálogo y vuelve a intentar.', 'error');
-    // Datos disponibles de la empresa; RUT, dirección y logo los completa el administrador.
-    await updatePriceList(list.id, {
-      issuerProfile: { commercialName: '4R Labs', ...(activePriceLists().find(x => x.name.includes('referencia Las Condes'))?.issuerProfile || {}) },
-      commercialInfo: ['TaskFlow Defender · gestión y trazabilidad de equipamiento', 'Soporte 8×5, mantención y garantía durante el contrato']
-    });
-    list = getPriceList(list.id) || list;
-  }
-  const actual = itemsOfPriceList(list.id).filter((item) => item.active);
-  const expected = defenderPriceListItems(config);
-  const matched = expected.every((want) => {
-    const item = actual.find((it) => it.code === want.code);
-    return item && item.periodicity === want.periodicity &&
-      Math.abs(Number(item.price) - Number(want.price)) < 0.000001;
-  });
-  if (!matched || !required.every((line) => actual.some((item) => item.code === line.code))) {
-    toast('La lista de Defender fue modificada o está incompleta. Revisa los precios vigentes antes de cotizar.', 'error');
-    return null;
-  }
-  return list;
-}
-
-async function prepareDefenderQuote() {
-  if (isReadOnly()) return toast('Tu perfil es de solo lectura.', 'error');
-  const config = defenderConfig(ui.defenderDraft || DEFENDER_DEFAULT);
-  if (config.deployment === 'onprem' && config.onPremHours < 1) return toast('Indica las horas de instalación on-premise.', 'error');
-  const list = await defenderEnsurePriceList(config);
-  if (!list) return;
-  openQuoteBuilder();
-  const b = ui.quoteBuilder;
-  if (!b) return;
-  b.priceListId = list.id;
-  b.currency = 'UF';
-  b.contractMonths = config.months;
-  b.validUntil = addDaysISO(b.quoteDate, 30);
-  b.notes = defenderNotes(config);
-  b.items = defenderQuoteLines(config).map((line) => {
-    const product = itemsOfPriceList(list.id).find((item) => item.code === line.code && item.active);
-    return { ref: quoteRef(), priceListItemId: product.id, quantity: line.quantity };
-  });
-  $('quotePriceList').value = list.id;
-  $('quoteCurrency').value = 'UF';
-  $('quoteContractMonths').value = config.months;
-  $('quoteValidUntil').value = b.validUntil;
-  $('quoteNotes').value = b.notes;
-  fillQuoteServiceOptions();
-  syncQuoteAbsorbIvaField();
-  syncQuoteRateFields();
-  renderQuoteDiscounts();
-  loadQuoteRates();
-  scheduleQuotePreview();
-  toast('TaskFlow Defender cargado. Completa cliente, contacto y condiciones antes de guardar.');
-}
-
-/* ---------- PDF ---------- */
-
-async function ensureHtml2Pdf() {
-  if (window.html2pdf) return window.html2pdf;
-  await new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
-    script.onload = resolve;
-    script.onerror = () => {
-      script.remove();
-      reject(new Error('No se pudo cargar el generador de PDF. Revisa la conexión.'));
-    };
-    document.head.appendChild(script);
-  });
-  return window.html2pdf;
-}
-
-async function downloadQuotePdf(doc) {
-  const html2pdf = await ensureHtml2Pdf();
-  const holder = document.createElement('div');
-  holder.className = 'quote-pdf-holder';
-  // A4: 210 x 297 mm menos 12 mm en cada borde. Mantener idéntico ancho
-  // al medir y capturar para que ninguna fila cambie de altura.
-  holder.style.width = '186mm';
-  holder.innerHTML = quoteDocHtml(doc);
-  const source = holder.firstElementChild;
-  source.classList.add('qd-for-print');
-  document.body.appendChild(holder);
-  const safe = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '');
-  const filename = `${safe(doc.number) || 'cotizacion'}${doc.version > 1 ? `-v${doc.version}` : ''}-${safe(doc.client?.company)}.pdf`;
-  try {
-    if (document.fonts?.ready) await document.fonts.ready;
-    await Promise.all([...source.querySelectorAll('img')].map(img => img.decode?.().catch(() => {}) || Promise.resolve()));
-    const pageHost = document.createElement('div');
-    holder.append(pageHost);
-    const pages = composeQuotePages(source, pageHost, { maxHeight: Math.floor(273 * 96 / 25.4) - 18 });
-    if (!pages.length) throw new Error('La cotización no contiene páginas.');
-    source.remove();
-    let pdf = null;
-    for (const page of pages) {
-      // Una captura por hoja, sin cortes automáticos ni canvas gigante.
-      const worker = html2pdf().set({
-        margin: [12, 12, 12, 12],
-        filename,
-        image: { type: 'jpeg', quality: 0.97 },
-        // Mantener el viewport real también en el clon de html2canvas.
-        // Cambiar a 1200 px en Android desplazaba el contenedor centrado.
-        html2canvas: {
-          scale: 2, useCORS: true, backgroundColor: '#ffffff',
-          windowWidth: window.innerWidth, windowHeight: window.innerHeight,
-          scrollX: 0, scrollY: 0
-        },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        pagebreak: { mode: [] }
-      }).from(page);
-      let overlay = null;
-      try {
-        // html2pdf crea un contenedor absoluto con left/right:0 y margin:auto.
-        // Anclarlo al origen, sin centrarlo respecto del viewport móvil.
-        await worker.toContainer();
-        overlay = await worker.get('overlay');
-        const capture = await worker.get('container');
-        if (!capture || !overlay) throw new Error('No se pudo preparar la hoja para captura.');
-        const paperWidth = 186 * 96 / 25.4;
-        Object.assign(overlay.style, {
-          position: 'fixed', left: '0', top: '0', right: 'auto', bottom: 'auto',
-          width: Math.ceil(paperWidth) + 'px', height: '100vh', margin: '0',
-          padding: '0', border: '0', overflow: 'visible', pointerEvents: 'none'
-        });
-        Object.assign(capture.style, {
-          position: 'absolute', left: '0', top: '0', right: 'auto', bottom: 'auto',
-          margin: '0', padding: '0', border: '0', width: paperWidth + 'px',
-          minWidth: paperWidth + 'px', maxWidth: paperWidth + 'px',
-          height: 'auto', boxSizing: 'border-box', overflow: 'visible', transform: 'none'
-        });
-        const paper = capture.querySelector('.qd-page');
-        if (!paper) throw new Error('No se encontró el contenido de la hoja.');
-        // Validar geometría en el documento real y en la copia del render.
-        // La comprobación evita guardar un PDF desplazado o con columnas ocultas.
-        const checkGeometry = (element) => {
-          const box = element.getBoundingClientRect();
-          const content = element.querySelector('.qd-page');
-          const bounds = content?.getBoundingClientRect();
-          if (!bounds || Math.abs(box.left) > 1 || Math.abs(bounds.left - box.left) > 1 ||
-              Math.abs(box.width - paperWidth) > 1 || Math.abs(bounds.width - box.width) > 1 ||
-              content.scrollWidth > Math.ceil(box.width) + 1) {
-            throw new Error('La hoja de cotización no está alineada al ancho A4.');
-          }
-          for (const cell of content.querySelectorAll('.qd-table th, .qd-table td, .qd-head > div')) {
-            const rect = cell.getBoundingClientRect();
-            if (rect.left < box.left - 1 || rect.right > box.right + 1 ||
-                cell.scrollWidth > cell.clientWidth + 2) {
-              throw new Error('El contenido de la cotización excede el ancho de la hoja.');
-            }
-          }
-          if (box.height > 273 * 96 / 25.4 - 2) throw new Error('Una hoja excede la altura imprimible.');
-          return box;
-        };
-        const bounds = checkGeometry(capture);
-        // Fijar dimensiones de captura y repetir la verificación en el clon.
-        const canvasOptions = {
-          scale: 2, useCORS: true, backgroundColor: '#ffffff',
-          windowWidth: window.innerWidth, windowHeight: window.innerHeight,
-          scrollX: 0, scrollY: 0, x: 0, y: 0,
-          width: Math.ceil(bounds.width), height: Math.ceil(bounds.height),
-          onclone: cloned => {
-            const clone = cloned.querySelector('.html2pdf__container');
-            if (!clone) throw new Error('No se encontró la hoja clonada.');
-            checkGeometry(clone);
-          }
-        };
-        await worker.set({html2canvas: canvasOptions}).toCanvas();
-        const canvas = await worker.get('canvas');
-        if (!canvas?.width || !canvas?.height) throw new Error('No se pudo capturar una hoja de la cotización.');
-        const height = 186 * canvas.height / canvas.width;
-        if (height > 273) throw new Error('Una hoja excede el área imprimible. No se guardará un PDF cortado.');
-        if (!pdf) {
-          await worker.toPdf();
-          pdf = await worker.get('pdf');
-          if (pdf.getNumberOfPages() !== 1) throw new Error('No se pudo preparar la primera hoja completa.');
-        } else {
-          pdf.addPage('a4', 'portrait');
-          pdf.addImage(canvas.toDataURL('image/jpeg', 0.97), 'JPEG', 12, 12, 186, height);
-        }
-      } finally {
-        overlay?.remove();
-        page.remove();
-      }
-    }
-    if (pdf.getNumberOfPages() !== pages.length) throw new Error('La paginación no coincide con la cotización.');
-    addQuotePdfFooters(pdf, doc);
-    await pdf.save(filename);
-  } finally {
-    holder.remove();
-  }
 }
 
 const ACCEPTANCE_METHODS = {email:'Correo electrónico',whatsapp:'WhatsApp',verbal:'Confirmación verbal',oc:'Orden de compra del cliente',signed:'Cotización firmada'};
@@ -2620,75 +1711,44 @@ async function submitQuoteAcceptance(ev) {
   dialog.close();
   await hydrate();
   render();
-  if ($('quoteViewDialog').open) openQuoteView(id);
+  refreshQuoteView();
   toast(result.already_registered?'La aceptación ya estaba registrada.':result.task_created?'Aceptación registrada. Tarea de formalización creada.':'Aceptación registrada. Se conservan las tareas existentes.');
 }
+/** Datos del documento que no están en la cotización: contacto del vendedor y tramos de software. */
+function quoteDocument(q) {
+  const list = getPriceList(q.priceListId);
+  const doc = quoteDocFromSaved(q);
+  const issuer = doc.issuer?.rut ? doc.issuer : { ...doc.issuer, ...(list?.issuerProfile?.rut ? list.issuerProfile : quoteState.priceLists.find((l) => l.issuerProfile?.rut)?.issuerProfile || {}) };
+  return { ...doc, issuer, product: productOfQuote(q), productConfig: q.productConfig,
+    sellerContact: sellerContact(doc.owner, state.team, q.productConfig), softwareTiers: softwareTiers(q.priceListId) };
+}
+
 function openQuoteView(id) {
   const q = getQuote(id);
   if (!q) return;
-  const lead = getLead(q.leadId);
-  $('quoteViewTitle').textContent = `${q.number || 'Cotización'} · ${lead?.company || q.client?.company || 'Empresa eliminada'}`;
-  $('quoteViewSubtitle').textContent = `Versión ${q.version}${q.isCurrent ? ' vigente' : ''} · ${q.sellerName || q.owner || 'Sin vendedor'} · actualizada ${fmtDateTime(q.updatedAt)}`;
-  const versions = versionsOf(q.rootId);
-  const source = q.alternativeOfRootId ? getQuote(q.alternativeOfRootId) : null;
-  if (source) $('quoteViewSubtitle').textContent += ` · Alternativa de ${source.number}`;
-  // El selector de opciones vive exclusivamente en la ficha agrupada del
-  // listado. Aquí se presenta UNA cotización, sin duplicar las alternativas.
-  $('quoteViewBody').innerHTML = `
-    ${quoteDocHtml(quoteDocFromSaved(q))}
-    ${versions.length > 1
-      ? `<details class="quote-view-history"><summary>Historial de esta opción (${versions.length} versiones)</summary>
-          <div class="list">${versions.map((v) => `
-            <div class="list-item">
-              <span>Versión ${v.version} ${v.isCurrent ? '<span class="badge success">Vigente</span>' : ''}</span>
-              <span class="list-side"><span class="muted">${fmtDateTime(v.updatedAt)}</span>
-                <button type="button" class="small-btn" data-action="view-quote" data-id="${escapeHtml(v.id)}">Ver</button>
-              </span>
-            </div>`).join('')}</div>
-        </details>`
-      : ''}`;
-  $('quoteViewEditBtn').dataset.id = versions.find((v) => v.isCurrent)?.id || q.id;
-  // Compatibilidad PWA: el HTML en caché puede ser anterior al botón nuevo.
-  let altBtn = $('quoteViewAlternativeBtn');
-  if (!altBtn) {
-    altBtn = document.createElement('button');
-    altBtn.type = 'button';
-    altBtn.id = 'quoteViewAlternativeBtn';
-    altBtn.className = 'ghost-btn quote-alternative-btn';
-    altBtn.dataset.action = 'new-quote-alternative';
-    altBtn.textContent = 'Crear alternativa';
-    $('quoteViewEditBtn').insertAdjacentElement('afterend', altBtn);
-  }
-  altBtn.dataset.id = versions.find((v) => v.isCurrent)?.id || q.id;
-  altBtn.textContent = quoteFamilyOf(q).length > 1 ? 'Crear otra alternativa' : 'Crear alternativa';
-  altBtn.hidden = isReadOnly();
-  let acceptBtn=$('quoteViewAcceptanceBtn');
-  if (!acceptBtn) { acceptBtn=document.createElement('button'); acceptBtn.id='quoteViewAcceptanceBtn'; acceptBtn.type='button'; acceptBtn.className='primary-btn'; acceptBtn.dataset.action='accept-quote'; acceptBtn.textContent='Registrar aceptación'; $('quoteViewSendBtn').insertAdjacentElement('afterend',acceptBtn); }
-  acceptBtn.dataset.id=q.id; acceptBtn.hidden=!canRegisterAcceptance(q);
-  if(q.acceptedDate) $('quoteViewSubtitle').textContent += ' · Aceptada '+fmtDate(q.acceptedDate)+' · '+(ACCEPTANCE_METHODS[q.acceptanceMethod]||'');
-  $('quoteViewSendBtn').dataset.id = q.id;
-  $('quoteViewPdfBtn').dataset.id = q.id;
-  // Botón disponible también para PWA con HTML previamente almacenado.
-  let wordBtn = $('quoteViewWordBtn');
-  if (!wordBtn) {
-    wordBtn = document.createElement('button');
-    wordBtn.type = 'button';
-    wordBtn.id = 'quoteViewWordBtn';
-    wordBtn.className = 'ghost-btn';
-    wordBtn.dataset.action = 'quote-word';
-    wordBtn.textContent = 'Descargar Word';
-    $('quoteViewPdfBtn').insertAdjacentElement('afterend', wordBtn);
-  }
-  wordBtn.dataset.id = q.id;
-  const listDownloadButton = $('quoteViewPriceListBtn');
-  const linkedPriceList = getPriceList(q.priceListId);
-  listDownloadButton.hidden = !linkedPriceList;
-  if (linkedPriceList) listDownloadButton.dataset.id = linkedPriceList.id;
-  else delete listDownloadButton.dataset.id;
-  // Al alternar propuestas con el modal abierto se actualiza su contenido.
-  // showModal() sobre un diálogo ya abierto produciría InvalidStateError.
-  if (!$('quoteViewDialog').open) $('quoteViewDialog').showModal();
+  const dialog = $('quoteViewDialog');
+  dialog.dataset.quoteId = id;
+  $('quoteViewTitle').textContent = quoteCompany(q);
+  $('quoteViewSubtitle').innerHTML = quoteViewSubtitle(q);
+  $('quoteViewBody').innerHTML = quoteViewHtml(q, quoteDocHtml(quoteDocument(q)));
+  if (!dialog.open) dialog.showModal();
   $('quoteViewBody').scrollTop = 0;
+  showQuotePages($('quoteViewBody').querySelector('.quote-doc'));
+}
+
+/** Tras guardar o cambiar el estado, la ficha abierta muestra lo nuevo sin perder el lugar. */
+function refreshQuoteView() {
+  const dialog = $('quoteViewDialog');
+  if (!dialog.open) return;
+  if (getQuote(dialog.dataset.quoteId)) openQuoteView(dialog.dataset.quoteId);
+  else dialog.close();
+}
+
+async function changeQuoteStatus(id, status, message) {
+  if (!canManageQuote(getQuote(id))) return toast('No tienes permiso para cambiar esta cotización.', 'error');
+  if (!(await setQuoteStatus(id, status))) return;
+  refreshQuoteView();
+  toast(message);
 }
 
 function openQuoteSend(id) {
@@ -2728,8 +1788,13 @@ async function submitQuoteSend(e) {
   }))) return;
   openExternal(`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent($('quoteSendSubject').value)}&body=${encodeURIComponent($('quoteSendBody').value)}`);
   $('quoteSendDialog').close();
-  if ($('quoteViewDialog').open) $('quoteViewDialog').close();
-  toast(lead ? 'Correo abierto.' : 'Correo abierto. Cotización independiente, sin actividad en el CRM.');
+  toast('Correo abierto en tu aplicación.');
+  // El CRM no sabe si el correo salió: se pregunta, y desde ahí protege lo que recibió el cliente.
+  if (q.status === 'borrador' && q.isCurrent && canManageQuote(q)) {
+    const sent = await askQuote({ title: '¿Enviaste la cotización?', body: ['Al marcarla como enviada, el CRM guarda lo que recibió el cliente. Editar te ofrecerá crear una versión.'],
+      options: [['si', 'Sí, marcar como enviada', 'primary-btn'], ['', 'Todavía no']] });
+    if (sent) await changeQuoteStatus(q.id, 'enviada', 'Marcada como enviada.');
+  }
 }
 
 /* ---------- Listas de precios ---------- */
@@ -2775,16 +1840,6 @@ async function exportSinglePriceList(id, format) {
   if (format === 'csv') downloadPriceListCsv(list, items);
   else await downloadPriceListXlsx(list, items, ensureXlsx);
   toast('Descarga de la lista de precios iniciada.');
-}
-
-async function exportAllPriceLists() {
-  const lists = quoteState.priceLists;
-  if (!lists.length) return toast('No hay listas de precios disponibles.', 'error');
-  const collection = [];
-  // Procesar secuencialmente para no saturar Supabase con exportaciones grandes.
-  for (const list of lists) collection.push({ list, items: await getExportPriceListItems(list.id) });
-  await downloadAllPriceListsXlsx(collection, ensureXlsx);
-  toast('Descarga de todas las listas de precios iniciada.');
 }
 
 const PRICE_IMPORT_COLUMNS = {
@@ -2977,6 +2032,8 @@ async function submitPriceImport(e) {
     items: priceImport.items.map(({ problems, ...it }) => it)
   });
   if (!id) return;
+  // Clasificar antes que nada: si falla la identidad, la lista igual queda en su pestaña.
+  if (!(await updatePriceList(id, { product: ui.quoteProduct }))) return;
 
   const issuerProfile = issuerProfileFromFields('priceImport');
   const commercialInfo = commercialInfoLines($('priceImportCommercialInfo').value);
@@ -3077,17 +2134,34 @@ function openPriceItem(listId, itemId = '') {
   if (!list) return;
   $('priceItemDialogTitle').textContent = item ? 'Editar servicio' : 'Nuevo servicio';
   $('priceItemDialogSubtitle').textContent = `Lista "${list.name}"`;
-  $('priceItemPriceLabel').textContent = `Precio ${list.currency}`;
+  $('priceItemPriceLabel').textContent = isDefenderCode(item?.code) ? 'Valor en UF, por todo el contrato' : `Precio ${list.currency}`;
   $('priceItemId').value = item?.id || '';
   $('priceItemListId').value = list.id;
   $('priceItemCode').value = item?.code || '';
   $('priceItemName').value = item?.name || '';
   $('priceItemDescription').value = item?.description || '';
-  $('priceItemPrice').value = item ? item.price : '';
+  $('priceItemPrice').value = item ? defenderBasePrice(item) : '';
+  // El código identifica el concepto en el cálculo de Defender.
+  $('priceItemCode').readOnly = isDefenderCode(item?.code);
   $('priceItemPeriodicity').value = item?.periodicity || 'mensual';
   $('priceItemCategory').value = item?.category || '';
   $('priceItemActive').checked = item ? item.active : true;
   $('priceItemDialog').showModal();
+}
+
+async function savePriceListPrices() {
+  if (!isAdmin()) return toast(ADMIN_ONLY_LISTS, 'error');
+  const changes = [];
+  for (const input of document.querySelectorAll('[data-price-item]')) {
+    const text = input.value.trim();
+    const base = Number(text.includes(',') ? text.replace(/\./g, '').replace(',', '.') : text);
+    if (!text || !Number.isFinite(base) || base < 0) { input.focus(); return toast('Hay un precio que no es válido.', 'error'); }
+    if (Math.abs(base - Number(input.dataset.priceWas)) > 0.0000001) changes.push({ id: input.dataset.priceItem, base });
+  }
+  if (changes.length && !(await updatePriceListPrices(changes))) return;
+  ui.priceEdit = '';
+  render();
+  toast(changes.length ? `${changes.length === 1 ? 'Precio guardado' : `${changes.length} precios guardados`}. Las cotizaciones existentes no cambian.` : 'No cambiaste ningún precio.');
 }
 
 async function submitPriceItem(e) {
@@ -3105,7 +2179,7 @@ async function submitPriceItem(e) {
     code,
     name,
     description: $('priceItemDescription').value.trim(),
-    price: Number(price),
+    price: defenderListPrice(code, Number(price)),
     periodicity: $('priceItemPeriodicity').value,
     category: $('priceItemCategory').value.trim(),
     active: $('priceItemActive').checked
@@ -3831,24 +2905,32 @@ const ACTIONS = {
     const ok = await copyText(text);
     toast(ok ? 'Mensaje copiado con los datos resueltos.' : 'No se pudo copiar.', ok ? 'info' : 'error');
   },
-  'quotes-view-list': () => {
+  'quote-product': (id) => {
+    ui.quoteProduct = id;
     ui.quotesView = 'list';
+    ui.quoteFilters = { status: '', query: '' };
+    Object.assign(ui, { priceListId: '', priceEdit: '' });
     render();
   },
-  'quotes-view-defender': () => { ui.quotesView = 'defender'; render(); },
-  'defender-prepare-quote': () => prepareDefenderQuote(),
+  'quote-filter': (status) => { ui.quoteFilters.status = status; render(); },
+  'quotes-view-list': () => {
+    Object.assign(ui, { quotesView: 'list', priceEdit: '' });
+    render();
+  },
   'quotes-view-lists': () => {
     ui.quotesView = 'lists';
     render();
   },
+  'edit-price-list': (id) => { ui.priceEdit = id; render(); },
+  'cancel-price-list': () => { ui.priceEdit = ''; render(); },
+  'save-price-list': () => savePriceListPrices(),
   'view-price-list': (id) => {
-    ui.priceListId = id;
+    Object.assign(ui, { priceListId: id, priceEdit: '' });
     render();
   },
   'import-price-list': () => openPriceImport(),
   'download-price-list-xlsx': (id) => exportSinglePriceList(id, 'xlsx'),
   'download-price-list-csv': (id) => exportSinglePriceList(id, 'csv'),
-  'download-all-price-lists': () => exportAllPriceLists(),
   'edit-price-brand': (id) => openPriceBrand(id),
   'toggle-price-list': async (id) => {
     if (!isAdmin()) return toast(ADMIN_ONLY_LISTS, 'error');
@@ -3883,90 +2965,43 @@ const ACTIONS = {
     if (!confirm(`¿Eliminar "${item.code} · ${item.name}" de la lista?`)) return;
     if (await deletePriceListItem(id)) toast('Servicio eliminado.');
   },
-  'new-quote': (id) => openQuoteBuilder(id || ''),
-  'edit-quote': (id, btn) => {
-    const quoteId = id || btn?.dataset.id;
-    const q = getQuote(quoteId);
-    if (!q) return;
-    if ($('quoteViewDialog').open) $('quoteViewDialog').close();
-    openQuoteBuilder(q.leadId, quoteId);
-  },
+  'new-quote': (id, btn) => openQuoteEditor({ leadId: id || '', product: btn?.dataset.product || '' }),
+  'edit-quote': (id) => openQuoteEditor({ mode: 'edit', quoteId: id }),
+  'quote-new-version': (id) => openQuoteEditor({ mode: 'version', quoteId: id }),
+  'new-quote-alternative': (id) => openQuoteEditor({ mode: 'alternative', quoteId: id }),
+  ...quoteEditorActions,
   'view-quote': (id) => openQuoteView(id),
   'accept-quote': (id) => openQuoteAcceptance(id),
-  'quote-family': (id) => openQuoteView(id),
-  'new-quote-alternative': (id, btn) => {
-    const q = getQuote(id || btn?.dataset.id);
-    if (!q) return;
-    if ($('quoteViewDialog').open) $('quoteViewDialog').close();
-    openQuoteBuilder(q.leadId, q.id, { alternative: true });
-  },
-  'send-quote': (id, btn) => openQuoteSend(id || btn?.dataset.id),
+  'send-quote': (id) => openQuoteSend(id),
+  'quote-mark-sent': (id) => changeQuoteStatus(id, 'enviada', 'Marcada como enviada. Desde ahora, Editar te ofrece crear una versión.'),
+  'quote-back-draft': (id) => changeQuoteStatus(id, 'borrador', 'Volvió a borrador.'),
+  'quote-reject': (id) => changeQuoteStatus(id, 'rechazada', 'Marcada como rechazada.'),
   'delete-quote': async (id) => {
-    if (isReadOnly()) return toast('Tu perfil es de solo lectura.', 'error');
-    const quote = getQuote(id);
-    if (!quote) return;
-    if ((quote.leadId && !canEditLeadLocally(quote.leadId)) || (!isAdmin() && quote.ownerId !== session.user?.id)) {
-      return toast('No tienes permiso para eliminar esta versión de la cotización.', 'error');
-    }
-    if (!confirm('¿Eliminar esta versión de la cotización?')) return;
-    if (await deleteQuote(id)) toast('Cotización eliminada.');
+    const q = getQuote(id);
+    if (!canManageQuote(q)) return toast('No tienes permiso para eliminar esta cotización.', 'error');
+    const ok = await askQuote({ title: `Eliminar la versión ${q.version} de ${q.number}`,
+      body: [q.isCurrent ? 'La versión anterior vuelve a ser la vigente. No se puede deshacer.' : 'Las demás versiones no cambian. No se puede deshacer.'],
+      options: [['si', 'Eliminar esta versión', 'danger-btn'], ['', 'Cancelar']] });
+    if (!ok || !(await deleteQuote(id))) return;
+    const current = versionsOf(q.rootId).find((v) => v.isCurrent);
+    if (current && $('quoteViewDialog').open) openQuoteView(current.id); else refreshQuoteView();
+    toast(`Versión ${q.version} eliminada.`);
   },
-  'add-quote-line': () => addQuoteLine(),
-  'add-quote-optional': () => addQuoteOptional(),
-  'quote-catalog-add': (id) => addQuoteLine(id, 1),
-  'quote-catalog-optional': (id) => addQuoteOptional(id, 1),
-  'remove-quote-optional': (index) => {
-    if (!ui.quoteBuilder) return;
-    ui.quoteBuilder.optionalItems.splice(Number(index), 1);
-    renderQuoteSummary();
+  'delete-quote-all': async (id) => {
+    const q = getQuote(id);
+    if (!canManageQuote(q)) return toast('No tienes permiso para eliminar esta cotización.', 'error');
+    const n = versionsOf(q.rootId).length;
+    const ok = await askQuote({ title: `Eliminar ${q.number}`,
+      body: [`Se elimina la cotización de ${quoteCompany(q)} con ${n === 1 ? 'su única versión' : `sus ${n} versiones`}. No se puede deshacer.`],
+      options: [['si', 'Eliminar', 'danger-btn'], ['', 'Cancelar']] });
+    if (!ok || !(await deleteQuoteAll(id))) return;
+    if ($('quoteViewDialog').open) $('quoteViewDialog').close();
+    toast(`${q.number} eliminada.`);
   },
-  'remove-quote-line': (ref) => {
-    const b = ui.quoteBuilder;
-    b.items = b.items.filter((it) => it.ref !== ref);
-    b.discounts = b.discounts.filter((d) => d.scope !== 'line' || d.itemRef !== ref);
-    renderQuoteDiscounts();
-    renderQuoteSummary();
-    scheduleQuotePreview();
-  },
-  'add-quote-discount': () => addQuoteDiscount(),
-  'remove-quote-discount': (index) => {
-    ui.quoteBuilder.discounts.splice(Number(index), 1);
-    renderQuoteDiscounts();
-    scheduleQuotePreview();
-  },
-  'refresh-uf': () => loadQuoteUf({ force: true }),
-  'refresh-usd': () => loadQuoteUsd({ force: true }),
-  'quote-builder-preview': async () => {
-    const b = ui.quoteBuilder;
-    if (!b) return;
-    readQuoteHeader();
-    if (!b.calc || isDefender2026List(getPriceList(b.priceListId)?.name)) await runQuotePreview();
-    if (!b.calc) return toast(b.calcError || 'Completa la cotización para previsualizarla.', 'error');
-    $('quoteBuilderPreviewBody').innerHTML = quoteDocHtml(builderDoc());
-    if ($('quotePreviewDialog').open) $('quotePreviewDialog').close();
-    $('quotePreviewDialog').showModal();
-  },
-  'quote-builder-pdf': async () => {
-    const b = ui.quoteBuilder;
-    if (b && isDefender2026List(getPriceList(b.priceListId)?.name)) await runQuotePreview();
-    if (!b?.calc) return toast(b?.calcError || 'Completa la cotización para generar el PDF.', 'error');
-    await downloadQuotePdf(builderDoc());
-  },
-  'quote-builder-word': async () => {
-    const b = ui.quoteBuilder;
-    if (b && isDefender2026List(getPriceList(b.priceListId)?.name)) await runQuotePreview();
-    if (!b?.calc) return toast(b?.calcError || 'Completa la cotización para generar el Word.', 'error');
-    readQuoteHeader();
-    await downloadQuoteWord(builderDoc());
-  },
-  'quote-pdf': async (id, btn) => {
-    const q = getQuote(id || btn?.dataset.id);
-    if (q) await downloadQuotePdf(quoteDocFromSaved(q));
-  },
-  'quote-word': async (id, btn) => {
-    const q = getQuote(id || btn?.dataset.id);
-    if (q) await downloadQuoteWord(quoteDocFromSaved(q));
-  }
+  'quote-price-list': (id) => exportSinglePriceList(getQuote(id)?.priceListId, 'xlsx'),
+  'quote-pdf': async (id) => { const q = getQuote(id); if (q) { toast('Preparando el PDF…'); await downloadQuotePdf(quoteDocument(q)); } },
+  'quote-word': async (id) => { const q = getQuote(id); if (q) await downloadQuoteWord(quoteDocument(q)); },
+  'quote-excel': async (id) => { const q = getQuote(id); if (q) await downloadDefenderXlsx(quoteDocument(q), await ensureXlsx()); }
 };
 
 function dispatchAction(btn) {
@@ -4035,19 +3070,6 @@ function ensureAccessibleView() {
 
 async function handleViewInput(ev) {
   const el = ev.target;
-  if (el.dataset?.defenderField) {
-    const key = el.dataset.defenderField;
-    ui.defenderDraft = updateDefenderConfig(ui.defenderDraft || DEFENDER_DEFAULT, key, el.value);
-    for (const field of document.querySelectorAll('[data-defender-field]')) {
-      if (field !== el && ui.defenderDraft[field.dataset.defenderField] !== undefined) field.value = ui.defenderDraft[field.dataset.defenderField];
-    }
-    const hours = $('defenderHoursField');
-    if (hours) hours.hidden = ui.defenderDraft.deployment !== 'onprem';
-    const summary = $('defenderSummaryRoot');
-    if (summary) summary.innerHTML = renderDefenderSummaryHtml(ui.defenderDraft);
-    return;
-  }
-
   if (el.matches?.('[name="mobileNavMode"]')) {
     if (ev.type !== 'change') return;
     const mode = document.querySelector('[name="mobileNavMode"]:checked')?.value === 'bottom' ? 'bottom' : 'drawer';
@@ -4133,7 +3155,7 @@ async function handleViewInput(ev) {
     pipelineOwner: () => (ui.pipelineFilters.owner = value),
     templateLead: () => (ui.templateLead = value),
     templateChannel: () => (ui.templateChannel = value),
-    quoteStatus: () => (ui.quoteFilters.status = value),
+    quoteQuery: () => (ui.quoteFilters.query = value),
     auditQuery: () => (ui.auditFilters.query = value),
     auditEntity: () => (ui.auditFilters.entity = value),
     auditAction: () => (ui.auditFilters.action = value)
@@ -4995,9 +4017,7 @@ function bindEvents() {
   bindSubmitOnce('priceItemForm', submitPriceItem);
   bindSubmitOnce('priceBrandForm', submitPriceBrand);
   $('priceBrandLogo').addEventListener('change', handlePriceBrandLogoChange);
-  bindSubmitOnce('quoteForm', submitQuoteBuilder);
-  $('quoteForm').addEventListener('input', handleQuoteFormChange);
-  $('quoteForm').addEventListener('change', handleQuoteFormChange);
+  initQuoteEditor({ bindSubmit: bindSubmitOnce, onSaved: (id) => { render(); openQuoteView(id); } });
   bindSubmitOnce('quoteSendForm', submitQuoteSend);
   bindSubmitOnce('templateCreateForm', submitTemplateCreate);
   bindSubmitOnce('templatePackForm', submitTemplatePack);
@@ -5060,6 +4080,7 @@ async function start() {
   document.title = String(CFG.appName || 'CRM');
   bindPasswordRecovery();
   initPwa();
+  mountQuoteDialogs();
   fillStaticSelects();
   buildTaskTypeGroups();
   initHyperFocusUI();

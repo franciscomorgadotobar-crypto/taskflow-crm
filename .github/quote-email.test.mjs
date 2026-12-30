@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { clientServiceName, clientServiceScope, clientServiceModule, catalogServiceName } from '../js/quote-client-copy.js';
 import { quoteDiscountPercent } from '../js/quote-commercial-pricing.js';
+import { isDefenderCode } from '../js/quote-products.js';
+import { defender } from './quote-fixtures.mjs';
 
 // Evalúa exactamente el generador del repositorio, sin red ni autenticación:
 const file = await readFile(new URL('../js/quotes.js', import.meta.url), 'utf8');
@@ -10,7 +12,7 @@ const marker = '/* ---------- Correo de cotización: propuesta comercial ejecuti
 assert.ok(file.includes(marker));
 const quoteCode = file.slice(file.indexOf(marker));
 const ctx = {
-  clientServiceName, clientServiceScope, quoteDiscountPercent,
+  clientServiceName, clientServiceScope, quoteDiscountPercent, isDefenderCode,
   fmtNumber: (x) => new Intl.NumberFormat('es-CL').format(Number(x || 0)),
   fmtCurrency: (x, cur='UF') => (cur === 'USD' ? 'US$' : cur) + ' ' +
     new Intl.NumberFormat('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(Number(x || 0)),
@@ -95,4 +97,12 @@ assert.equal(catalogServiceName({code:'GE_BASE',name:'Plan original'}), 'Plan or
 const internalEmail = buildQuoteEmail({...sample, items:[internalBase,internalWeb]}).body;
 assert.match(internalEmail, /Gestión Interna - Plan Base \(reparaciones y laboratorio\)/);
 assert.match(internalEmail, /Gestión Interna - Usuario Web \(reparaciones y laboratorio\)/);
+// Defender: valores netos, plazo y forma de pago, sin listar cada equipo.
+const def = defender();
+const asQuote = (doc) => ({ ...doc, items: doc.lines, subtotalNeto: doc.totals.contract.net });
+const monthlyMail = buildQuoteEmail(asQuote(def));
+for (const label of ['Estimado Ana:', 'UF 153,60 netos al mes', 'contrato de 12 meses y sin pago inicial', 'UF 1.843,20 netos', '52 usuarios activos', '1 túnel RFID', '312 elementos'])
+  assert.ok(monthlyMail.body.includes(label), 'Falta en Defender: ' + label);
+assert.ok(monthlyMail.subject.includes('TaskFlow Defender'));
+assert.ok(buildQuoteEmail(asQuote(defender({ billing: 'unico', months: 24 }))).body.includes('UF 3.091,20 netos, más IVA, en un pago único'));
 console.log('QUOTE COMMERCIAL EMAIL PASS',body.length);

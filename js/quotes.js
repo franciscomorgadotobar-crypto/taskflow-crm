@@ -3,14 +3,15 @@ import { fmtAmount, fmtCurrency, fmtDate, fmtNumber, nowISO, toast } from './uti
 import { clientServiceName, clientServiceScope } from './quote-client-copy.js';
 import { optionalItemSnapshot, readOptionalQuoteData } from './quote-optionals.js';
 import { quoteDiscountPercent } from './quote-commercial-pricing.js';
+import { defenderListPrice, isDefenderCode, productOfList } from './quote-products.js';
 
 /**
  * Cotizador. Vive separado de store.js por prolijidad: `state` en memoria y
  * Realtime para que todos vean lo mismo. Los montos los calcula el servidor
- * (quote_preview / save_quote, migración 0029), así que las escrituras de
- * cotizaciones y listas van primero a Supabase y luego se rehidrata. Cada
- * cotización que se edita genera una VERSIÓN nueva (no se pisa la anterior):
- * `rootId` agrupa las versiones, comparten número y `isCurrent` marca la vigente.
+ * (quote_preview_v2 / save_quote_v2), así que las escrituras de cotizaciones y
+ * listas van primero a Supabase y luego se rehidrata. Editar modifica la misma
+ * versión; crear una versión o una alternativa son acciones aparte. `rootId`
+ * agrupa las versiones, comparten número y `isCurrent` marca la vigente.
  */
 export const state = { priceLists: [], priceListItems: [], quotes: [] };
 
@@ -24,6 +25,7 @@ const fromDbPriceList = (r) => ({
   id: r.id,
   organizationId: r.organization_id || '',
   name: r.name,
+  product: r.product || 'ots',
   currency: r.currency || 'UF',
   status: r.status || 'vigente',
   isDefault: r.is_default || false,
@@ -106,6 +108,7 @@ function fromDbQuote(r, items = [], discounts = []) {
     paymentTerms: r.payment_terms || '',
     ivaRate: Number(r.iva_rate ?? 0.19),
     totals: r.totals || {},
+    productConfig: r.product_config || {},
     client: r.client_snapshot || {},
     issuer: r.issuer_snapshot || {},
     commercialInfo: Array.isArray(r.commercial_snapshot) ? r.commercial_snapshot : [],
@@ -244,12 +247,16 @@ export async function updatePriceList(id, patch) {
   if ('status' in patch) row.status = patch.status;
   if ('issuerProfile' in patch) row.issuer_profile = patch.issuerProfile || {};
   if ('commercialInfo' in patch) row.commercial_info = Array.isArray(patch.commercialInfo) ? patch.commercialInfo : [];
+  if ('product' in patch) row.product = patch.product;
   if ('isDefault' in patch) row.is_default = !!patch.isDefault;
   if (row.is_default) {
-    // Solo una lista predefinida por organización (índice único en la BD):
-    // se quita la marca a las demás antes de ponerla en esta.
-    const org = getPriceList(id)?.organizationId;
-    if (org) await supabase.from('price_lists').update({ is_default: false }).eq('organization_id', org).neq('id', id);
+    // Una lista predefinida por producto (índice único en la BD): se quita la
+    // marca a las demás del mismo producto antes de ponerla en esta.
+    const list = getPriceList(id);
+    if (list?.organizationId) {
+      await supabase.from('price_lists').update({ is_default: false })
+        .eq('organization_id', list.organizationId).eq('product', patch.product || productOfList(list)).neq('id', id);
+    }
   }
   const { data, error: updateError } = await supabase.from('price_lists').update(row).eq('id', id).select('id');
   const error = updateError || (!data?.length ? new Error('El servidor no confirmó el cambio.') : null);
@@ -364,6 +371,28 @@ export function buildQuoteOptionalItems(draft) {
   }).filter(Boolean);
 }
 
+/** Actualiza varios precios de una lista; recibe valores base (los que se muestran). */
+export async function updatePriceListPrices(changes) {
+  let failed = null;
+  for (const { id, base } of changes) {
+    const item = getPriceListItem(id);
+    if (!item) continue;
+    const price = isDefenderCode(item.code) ? defenderListPrice(item.code, base) : base;
+    const { data, error } = await supabase.from('price_list_items').update({ price }).eq('id', id).select('id');
+    if (error || !data?.length) { failed = error || new Error('El servidor no confirmó el precio de ' + item.name + '.'); break; }
+  }
+  await hydrate();
+  if (failed) reportError('No se guardaron todos los precios', failed);
+  return !failed;
+}
+
+/** Producto de una cotización: el de su lista de precios. */
+export const productOfQuote = (quote) => {
+  const list = getPriceList(quote?.priceListId);
+  if (list) return productOfList(list);
+  return (quote?.items || []).some((it) => isDefenderCode(it.code)) ? 'defender' : 'ots';
+};
+
 export const getQuote = (id) => state.quotes.find((q) => q.id === id) || null;
 
 export const quotesOf = (leadId) => state.quotes.filter((q) => q.leadId === leadId).sort((a, b) => b.version - a.version);
@@ -424,15 +453,15 @@ export function quotePlanLabel(quote) {
 
 
 /**
- * Convierte el borrador del constructor al formato de las RPC quote_preview /
- * save_quote. Precios, conversión de moneda y totales los resuelve el servidor:
- * aquí solo viajan servicio, cantidad y descuentos.
+ * Convierte el borrador del editor al formato de quote_preview_v2 / save_quote_v2.
+ * Precios, conversión de moneda y totales los resuelve el servidor: aquí solo
+ * viajan servicio, cantidad y descuentos. Una línea con `keepItemId` conserva
+ * el precio con que se guardó en la cotización de origen.
  */
 function toRpcPayload(draft) {
   return {
     p_quote: {
       lead_id: draft.leadId,
-      alternative_of_root_id: draft.alternativeOfRootId || '',
       seller_name: draft.sellerName || draft.owner || '',
       price_list_id: draft.priceListId,
       currency: draft.currency,
@@ -446,11 +475,15 @@ function toRpcPayload(draft) {
       contract_months: draft.contractMonths,
       payment_method: draft.paymentMethod || '',
       payment_terms: draft.paymentTerms || '',
-      status: draft.status || 'borrador',
       notes: draft.notes || '',
-      client_snapshot: draft.client || {}
+      client_snapshot: draft.client || {},
+      product_config: draft.productConfig || {},
+      expected_updated_at: draft.expectedUpdatedAt || ''
     },
-    p_items: draft.items.map((it) => ({ ref: it.ref, price_list_item_id: it.priceListItemId, quantity: it.quantity })),
+    p_items: draft.items.map((it) => ({
+      ref: it.ref, price_list_item_id: it.priceListItemId, quantity: it.quantity,
+      ...(it.keepItemId && !draft.dropKept ? { keep_item_id: it.keepItemId } : {})
+    })),
     p_discounts: draft.discounts.map((d) => ({
       scope: d.scope,
       item_ref: d.scope === 'line' ? d.itemRef : '',
@@ -463,21 +496,20 @@ function toRpcPayload(draft) {
 
 /** Cálculo del servidor sin guardar. Lanza el error con el mensaje de la RPC. */
 export async function previewQuote(draft) {
-  const { p_quote, p_items, p_discounts } = toRpcPayload(draft);
-  const { data, error } = await supabase.rpc('quote_preview', { p_quote, p_items, p_discounts });
+  const { data, error } = await supabase.rpc('quote_preview_v2', { ...toRpcPayload(draft), p_quote_id: draft.sourceId || null });
   if (error) throw error;
   return data;
 }
 
 /**
- * Guarda una cotización. Sin `baseId` crea un número independiente y mantiene
- * vigentes las demás propuestas. Si `alternativeOfRootId` tiene un origen, la
- * nueva cotización será otra opción comercial vinculada, sin reemplazarlo.
- * Con `baseId` se crea solo una revisión de la MISMA opción (historial).
+ * Guarda una cotización según `draft.mode`:
+ * new (número propio), edit (misma versión), version (reemplaza a la vigente) o
+ * alternative (otra opción para el mismo cliente; la original no cambia).
  */
-export async function saveQuote(draft, baseId = '') {
-  const { p_quote, p_items, p_discounts } = toRpcPayload(draft);
-  const { data, error } = await supabase.rpc('save_quote', { p_quote, p_items, p_discounts, p_base_id: baseId || null });
+export async function saveQuote(draft) {
+  const { data, error } = await supabase.rpc('save_quote_v2', {
+    p_mode: draft.mode, ...toRpcPayload(draft), p_quote_id: draft.sourceId || null
+  });
   if (error || !data?.id) {
     reportError('No se pudo guardar la cotización', error || new Error('El servidor no confirmó la cotización.'));
     return null;
@@ -497,12 +529,15 @@ export async function setQuoteStatus(id, status) {
   const q = getQuote(id);
   if (!q) return null;
   const before = structuredClone(q);
+  const patch = { status, ...(status === 'enviada' ? { sent_at: nowISO() } : {}) };
   q.status = status;
+  if (patch.sent_at) q.sentAt = patch.sent_at;
   q.updatedAt = nowISO();
   notify();
-  const { data, error: updateError } = await supabase.from('quotes').update({ status }).eq('id', id).select('id');
+  const { data, error: updateError } = await supabase.from('quotes').update(patch).eq('id', id).select('id');
   const error = updateError || (!data?.length ? new Error('El servidor no confirmó el cambio de estado.') : null);
-  if (!error) return q;
+  // Rehidratar trae el updated_at del servidor, que se compara al editar.
+  if (!error) { await hydrate(); return getQuote(id); }
   Object.assign(q, before);
   notify();
   reportError('No se pudo actualizar el estado', error);
@@ -530,6 +565,14 @@ export async function deleteQuote(id) {
   notify();
   reportError('No se pudo eliminar la cotización', error);
   return false;
+}
+
+/** Elimina la cotización con todas sus versiones. Las alternativas quedan. */
+export async function deleteQuoteAll(id) {
+  const { error } = await supabase.rpc('delete_quote_all', { p_quote_id: id });
+  if (error) { reportError('No se pudo eliminar la cotización', error); return false; }
+  await hydrate();
+  return true;
 }
 
 /* ---------- Correo de cotización: propuesta comercial ejecutiva ---------- */
@@ -591,8 +634,40 @@ function quoteEmailOptionalPack(quote, money) {
     ' (' + (count ? count[1] + ' ítems' : label) + ').';
 }
 
+/** Correo de una propuesta Defender: valores netos y lo que incluye, sin listar cada equipo. */
+function buildDefenderEmail(quote, lead) {
+  const uf = (n) => 'UF ' + nQuote(n).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const contact = quoteFirstName(quote.client?.contact || lead?.contact);
+  const company = lead?.company || quote.client?.company || 'la institución';
+  const items = quote.items || [];
+  const qty = (re) => items.filter((x) => re.test(x.code)).reduce((n, x) => n + nQuote(x.quantity), 0);
+  const months = nQuote(quote.contractMonths);
+  const monthly = nQuote(quote.totals?.monthly?.net);
+  const tags = qty(/^DEF_TAG_/);
+  const version = nQuote(quote.version);
+  const scope = [
+    fmtNumber(qty(/^DEF_SW_/)) + ' usuarios activos en la plataforma, con soporte 8×5',
+    qty(/^DEF_HW_TUNNEL/) ? fmtNumber(qty(/^DEF_HW_TUNNEL/)) + (qty(/^DEF_HW_TUNNEL/) > 1 ? ' túneles RFID' : ' túnel RFID') + ' y el hardware asociado, en arriendo con mantención y garantía' : '',
+    tags ? 'Etiquetas RFID para ' + fmtNumber(tags) + ' elementos' : '',
+    qty(/^DEF_SETUP_SITE/) ? 'Instalación, configuración, capacitación y etiquetado del equipamiento' : ''
+  ].filter(Boolean);
+  const body = [
+    contact ? 'Estimado ' + contact + ':' : 'Estimados:', '',
+    'Junto con saludar, te comparto la ' + (version > 1 ? 'cotización ajustada' : 'propuesta') + ' de TaskFlow Defender para ' + company +
+      ' (' + (quote.number || 'sin número') + (version > 1 ? ', versión ' + version : '') + ').', '',
+    monthly > 0
+      ? 'El valor es de ' + uf(monthly) + ' netos al mes, más IVA, por un contrato de ' + months + ' meses y sin pago inicial. El total del contrato es de ' + uf(quote.subtotalNeto) + ' netos.'
+      : 'El valor es de ' + uf(quote.subtotalNeto) + ' netos, más IVA, en un pago único por un contrato de ' + months + ' meses.', '',
+    'La propuesta incluye:', '', ...scope.map((x) => '• ' + x + '.')
+  ];
+  if (quote.validUntil) body.push('', 'Propuesta válida hasta ' + fmtDate(quote.validUntil) + '.');
+  body.push('', 'Quedo atento a tus comentarios.', '', 'Un cordial saludo.');
+  return { subject: 'Cotización ' + (quote.number || '') + (version > 1 ? ' v' + version : '') + ' TaskFlow Defender — ' + company, body: body.join('\n') };
+}
+
 /** Plantilla editable con datos de la cotización; no simula descuentos ni vigencias. */
 export function buildQuoteEmail(quote, lead) {
+  if ((quote.items || []).some((x) => isDefenderCode(x.code))) return buildDefenderEmail(quote, lead);
   const contact = quoteFirstName(quote.client?.contact || lead?.contact);
   const company = lead?.company || quote.client?.company || 'tu empresa';
   const money = (value) => fmtCurrency(value, quote.currency || 'UF');

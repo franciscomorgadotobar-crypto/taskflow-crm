@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import JSZip from 'jszip';
 
 const browser = await chromium.launch({ headless: true, acceptDownloads: true });
 try {
-  const page = await browser.newPage({ acceptDownloads: true });
+  const page = await browser.newPage({ acceptDownloads: true, serviceWorkers: 'block' });
   await page.goto('http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded' });
   await page.addScriptTag({ path: 'node_modules/docx/dist/index.umd.cjs' });
   const libraryReady = await page.evaluate(() => !!(window.docx?.Document && window.docx?.Packer?.toBlob));
@@ -43,6 +43,18 @@ try {
     'Inventario', 'Salida a producción','09:00 a 18:00']){
     assert.ok(xml.includes(label), 'Falta en DOCX descargado por el navegador: ' + label);
   }
+  // La propuesta Defender también se descarga en Word y en Excel con fórmulas.
+  const get = async (run) => { const [file] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), run()]); return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) }; };
+  const word = await get(() => page.evaluate(async () => { const { scenarios } = await import('/.github/quote-fixtures.mjs'); await (await import('./js/quote-word-export.js')).downloadQuoteWord(scenarios.defender); }));
+  const defXml = await (await JSZip.loadAsync(word.bytes)).file('word/document.xml').async('string');
+  for (const label of ['Municipalidad Ficticia', 'UF 153,60', 'UF 1.843,20', '186,00', '45 días desde la orden de compra', 'ventas@ejemplo.cl']) assert.ok(defXml.includes(label), 'Falta en el Word Defender: ' + label);
+  assert.ok(!defXml.includes('7. Contacto'));
+  await page.addScriptTag({ url: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js' });
+  const excel = await get(() => page.evaluate(async () => { const { scenarios } = await import('/.github/quote-fixtures.mjs'); await (await import('./js/quote-defender-excel.js')).downloadDefenderXlsx(scenarios.defender, window.XLSX); }));
+  assert.match(excel.name, /^P-202612-9010-.*\.xlsx$/);
+  const sheet = await (await JSZip.loadAsync(excel.bytes)).file('xl/worksheets/sheet1.xml').async('string');
+  assert.ok(sheet.includes('<f>') && /153\.6/.test(sheet), 'El Excel no trae fórmulas o la cuota no calza');
+  if (process.env.SHOTS_DIR) { await writeFile(process.env.SHOTS_DIR + '/defender.docx', word.bytes); await writeFile(process.env.SHOTS_DIR + '/defender.xlsx', excel.bytes); await writeFile(process.env.SHOTS_DIR + '/ots.docx', bytes); }
   console.log('QUOTE WORD BROWSER DOWNLOAD PASS', download.suggestedFilename(), bytes.length);
 } finally {
   await browser.close();

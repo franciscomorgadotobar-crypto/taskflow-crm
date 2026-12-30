@@ -13,6 +13,8 @@ jobs:
     # Playwright 1.55 no instala Chromium en Ubuntu 26.04 (ubuntu-latest desde 2026).
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      SHOTS_DIR: /tmp/capturas
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,6 +31,7 @@ jobs:
 
       - name: Start local site
         run: |
+          mkdir -p "$SHOTS_DIR"
           python3 -m http.server 4173 >/tmp/taskflow-http.log 2>&1 &
           echo $! > /tmp/taskflow-http.pid
 
@@ -36,6 +39,16 @@ jobs:
         run: node .github/smoke-test.mjs
 
       - name: Verify actual HTML-to-PDF A4 layout
+        if: ${{ !cancelled() }}
         run: node .github/quote-pdf-layout.test.mjs
       - name: Verify browser Word download DOCX
+        if: ${{ !cancelled() }}
         run: node .github/quote-word-browser.test.mjs
+      # Capturas con datos ficticios, para revisar el diseño a ojo.
+      - name: Guardar capturas del cotizador
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cotizador
+          path: /tmp/capturas
+          retention-days: 3

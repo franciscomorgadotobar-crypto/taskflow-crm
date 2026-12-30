@@ -12,7 +12,7 @@ export function quoteDiscountComparison(totals = {}, { absorbIva = false, vatRat
   const multiplier = absorbIva ? 1 : 1 + vatRate;
   // El valor del descuento se deriva de la diferencia entre precio de lista
   // y precio final: asegura que ambos coincidan tras el redondeo de la RPC.
-  const listWithVat = Math.max(0, subtotal * multiplier);
+  const listWithVat = Math.round(Math.max(0, subtotal * multiplier) * 100 + 1e-7) / 100;
   const savedWithVat = Math.max(0, listWithVat - final);
   const discountPercent = subtotal > 0 ? discount / subtotal * 100 : 0;
   return {
