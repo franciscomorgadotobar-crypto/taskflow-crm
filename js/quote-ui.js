@@ -187,8 +187,8 @@ export function quoteViewHtml(q, documentHtml) {
     ['Vigencia', validity(q)],
     ['Contacto', e(q.client?.contact || '') || '<span class="qz-malo">Falta agregarlo</span>'],
     ['Vendedor', e(q.sellerName || q.owner || '')],
-    ['Forma de pago', e(label(PAYMENT_METHODS, q.paymentMethod))],
-    ['Condición', e(label(PAYMENT_TERMS, q.paymentTerms))],
+    ...(defender && q.productConfig?.payment === 'hide' ? [['Forma de pago', 'No se incluye en el documento']]
+      : [['Forma de pago', e(label(PAYMENT_METHODS, q.paymentMethod))], ['Condición', e(label(PAYMENT_TERMS, q.paymentTerms))]]),
     ...(defender ? [['Plazo de entrega', e(q.productConfig?.delivery || '') || (q.productConfig?.billing ? '<span class="qz-malo">Falta definirlo</span>' : '')]] : []),
     ...(q.status === 'aceptada' ? [['Medio de aceptación', e(ACCEPTANCE[q.acceptanceMethod] || '')], ['Nota de aceptación', e(q.acceptanceNotes || '')]] : []),
     ['Actualizada', e(fmtDateTime(q.updatedAt))]
@@ -268,7 +268,8 @@ export function defenderScopeHtml(b) {
   return `<h3><i>2</i>Alcance y cobro</h3>
     <div class="qz-need"><span><b>Usuarios activos</b><small>Define el tramo del software y sugiere las etiquetas</small></span>${stepper('size', 'users', 'Usuarios activos', c.users)}</div>
     <div class="qz-need"><span><b>Locales</b><small>Sugiere el hardware de cada instalación</small></span>${stepper('size', 'sites', 'Locales', c.sites)}</div>
-    <div class="qz-grid qz-grid-3">${segment('billing', 'Cobro', c.billing, [['mensual', 'Cuota mensual'], ['unico', 'Pago único']])}
+    <div class="qz-grid">${segment('billing', 'Cobro', c.billing, [['mensual', 'Cuota mensual'], ['unico', 'Pago único']])}
+      ${segment('payment', 'Forma de pago en el documento', c.payment, [['show', 'Incluir'], ['hide', 'No incluir']])}
       ${segment('deployment', 'Modalidad', c.deployment, [['saas', 'SaaS'], ['onprem', 'On-premise']])}
       ${segment('install', 'Instalación y etiquetado', c.install ? '1' : '0', [['1', 'Incluir'], ['0', 'No incluir']])}</div>`;
 }

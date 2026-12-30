@@ -104,5 +104,9 @@ const monthlyMail = buildQuoteEmail(asQuote(def));
 for (const label of ['Estimado Ana:', 'UF 153,60 netos al mes', 'contrato de 12 meses y sin pago inicial', 'UF 1.843,20 netos', '52 usuarios activos', '1 túnel RFID', '312 elementos'])
   assert.ok(monthlyMail.body.includes(label), 'Falta en Defender: ' + label);
 assert.ok(monthlyMail.subject.includes('TaskFlow Defender'));
+for (const billing of ['mensual', 'unico']) {
+  const body = buildQuoteEmail(asQuote(defender({ billing, months: 24, product: { payment: 'hide' } }))).body;
+  assert.ok(body.includes('UF 3.091,20 netos, más IVA, por un contrato de 24 meses.') && !/pago|cuota|al mes/i.test(body));
+}
 assert.ok(buildQuoteEmail(asQuote(defender({ billing: 'unico', months: 24 }))).body.includes('UF 3.091,20 netos, más IVA, en un pago único'));
 console.log('QUOTE COMMERCIAL EMAIL PASS',body.length);

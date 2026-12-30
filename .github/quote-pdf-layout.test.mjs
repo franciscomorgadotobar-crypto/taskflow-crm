@@ -72,7 +72,7 @@ try {
   }, name);
 
   const failed = [];
-  const names = ['ots', 'otsSmall', 'otsStress', 'absorbed', 'neoff', 'defender', 'defenderUnico', 'defenderCorto'];
+  const names = ['ots', 'otsSmall', 'otsStress', 'absorbed', 'neoff', 'defender', 'defenderUnico', 'defenderCorto', 'defenderSinPago', 'defenderSinPagoMensual'];
   for (const [name, width] of [...names.map((n) => [n, 1440]), ['ots', 390], ['defender', 390]]) {
     await page.setViewportSize({ width, height: 844 });
     const { data, ...result } = await run(name);

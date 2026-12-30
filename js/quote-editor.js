@@ -299,7 +299,9 @@ function showError() {
 }
 function showConditions() {
   const text = (list, id) => list.find((x) => x.id === id)?.label || '';
-  $('quoteConditionsSummary').textContent = [`${b.contractMonths} meses`, text(PAYMENT_METHODS, b.paymentMethod), text(PAYMENT_TERMS, b.paymentTerms),
+  const hidden = b.def?.payment === 'hide';
+  for (const id of ['quotePaymentMethod', 'quotePaymentTerms']) $(id).closest('label').hidden = hidden;
+  $('quoteConditionsSummary').textContent = [`${b.contractMonths} meses`, ...(hidden ? ['sin forma de pago'] : [text(PAYMENT_METHODS, b.paymentMethod), text(PAYMENT_TERMS, b.paymentTerms)]),
     b.validUntil && `vence el ${fmtDate(b.validUntil)}`, needs().uf && b.ufValue && `UF $${formatQuoteRate(b.ufValue)}`].filter(Boolean).join(' · ');
   document.querySelectorAll('[data-action="quote-months"]').forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.id) === Number(b.contractMonths))));
 }
@@ -425,7 +427,7 @@ export const quoteEditorActions = {
     if (!code && extra) setLine(extra, 0);
     changed({ redraw: true });
   },
-  'quote-config': (field, btn) => { b.def[field] = field === 'install' ? btn.dataset.value === '1' : btn.dataset.value; changed({ redraw: true }); },
+  'quote-config': (field, btn) => { b.def[field] = field === 'install' ? btn.dataset.value === '1' : btn.dataset.value; showConditions(); changed({ redraw: true }); },
   'quote-months': (n) => { $('quoteContractMonths').value = n; setMonths(Number(n)); },
   'quote-current-prices': () => { b.dropKept = true; changed({ redraw: true }); },
   'add-quote-line': addService,
@@ -611,8 +613,8 @@ function payload() {
   const config = { ...b.productConfig };
   if (sellerEmail) config.sellerEmail = sellerEmail; else delete config.sellerEmail;
   if (b.def) {
-    const { users, sites, billing, deployment, install, hours, delivery, conditions } = b.def;
-    Object.assign(config, { users, sites, billing, deployment, install, hours, delivery, conditions });
+    const { users, sites, billing, payment, deployment, install, hours, delivery, conditions } = b.def;
+    Object.assign(config, { users, sites, billing, payment, deployment, install, hours, delivery, conditions });
   }
   return { ...b, early, optionalPriced: priced, productConfig: config,
     notes: writeOptionalQuoteData(early ? `${b.notes}\n[[TF_EARLY:${encodeURIComponent(JSON.stringify(early))}]]` : b.notes, priced),
