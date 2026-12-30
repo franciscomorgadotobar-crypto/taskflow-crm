@@ -135,8 +135,8 @@ begin
     end if;
     select count(*), max((x->>'quantity')::numeric), max(x->>'code') into v_n, v_qty, v_code
       from jsonb_array_elements(v_lines) x where left(x->>'code', 7) = 'DEF_SW_';
-    if v_n <> 1 or v_qty is null or v_code <> 'DEF_SW_' ||
-       case when v_qty <= 100 then '001_100' when v_qty <= 500 then '101_500' else '501_PLUS' end then
+    if v_n <> 1 or v_qty is null or v_code <> ('DEF_SW_' ||
+       case when v_qty <= 100 then '001_100' when v_qty <= 500 then '101_500' else '501_PLUS' end) then
       raise exception 'El tramo de software debe corresponder al total de usuarios activos';
     end if;
   end if;
