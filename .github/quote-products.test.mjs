@@ -42,3 +42,14 @@ assert.equal(title('P-202612-0012', 'defender', 'Ilustre Municipalidad de Ciudad
 assert.equal(title('P-202612-0100', 'ots', 'Climatización Ñandú S.A.', 3), 'P100 Taskflow - Climatización Ñandú S.A. v3');
 assert.equal(title('P-202612-0005', 'neoff', 'Uno/Dos: "Tres"'), 'P5 Neoff - Uno Dos Tres');
 assert.equal(title('', undefined, ''), 'Cotización Taskflow - Cliente');
+
+// Sin forma de pago: el documento no menciona pagos ni cuotas, y los montos del contrato no cambian.
+const { defenderDocModel, defenderGroupTable, quoteDocHtml } = await import('../js/quote-document.js');
+for (const billing of ['mensual', 'unico']) {
+  const doc = defender({ billing, product: { payment: 'hide' } });
+  const m = defenderDocModel(doc);
+  const text = [quoteDocHtml(doc), JSON.stringify([m.intro, m.assumptions, m.conditions, m.groups.map((g) => defenderGroupTable(g, m, doc.softwareTiers))])].join(' ').replace(/<[^>]+>/g, ' ');
+  assert.ok(!/pago|cuota|mensual|al mes|transferencia/i.test(text), text.match(/.{40}(pago|cuota|mensual|al mes|transferencia).{20}/i)?.[0]);
+  assert.ok(text.includes('1.843,20'));
+  assert.match(quoteDocHtml(defender({ billing })), /Forma de pago/);
+}

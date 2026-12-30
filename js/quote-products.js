@@ -64,7 +64,7 @@ export function newDefenderConfig() {
   const users = 50, sites = 1, qty = {};
   for (const [c, n] of Object.entries(DEFENDER_PER_SITE)) qty[c] = n * sites;
   for (const [c, n] of Object.entries(DEFENDER_PER_USER)) qty[c] = n * users;
-  return { users, sites, billing: 'mensual', deployment: 'saas', install: true, hours: 16, delivery: '', conditions: 'auto', qty };
+  return { users, sites, billing: 'mensual', payment: 'show', deployment: 'saas', install: true, hours: 16, delivery: '', conditions: 'auto', qty };
 }
 
 /** Configuración de una cotización guardada; las anteriores al rediseño se leen desde sus líneas. */
@@ -79,6 +79,8 @@ export function defenderConfigOf(quote) {
     users: whole(lines.find((x) => isDefenderSoftware(x.code))?.quantity) || 1,
     sites: whole(saved.sites) || q('DEF_SETUP_SITE') || q('DEF_HW_TUNNEL') || 1,
     billing: lines.length && lines.every((x) => x.periodicity === 'unico') ? 'unico' : 'mensual',
+    // 'hide' deja el documento sin forma de pago, por ejemplo en una licitación.
+    payment: saved.payment === 'hide' ? 'hide' : 'show',
     deployment: saved.deployment || (q('DEF_SETUP_ONPREM') ? 'onprem' : 'saas'),
     install: q('DEF_SETUP_SITE') > 0,
     hours: q('DEF_SETUP_ONPREM') || whole(saved.hours) || 16,

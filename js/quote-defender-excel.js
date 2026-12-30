@@ -56,7 +56,7 @@ export function defenderWorkbook(doc, XLSX) {
   if (!m.single) line('Cuota mensual', sum('E'), net / m.months);
   // Si la cotización tiene un descuento, se muestra como diferencia con el neto guardado.
   const off = m.net - net;
-  const base = line(m.single ? 'Pago único del contrato' : `Total del contrato, ${m.months} meses`, sum('D'), net);
+  const base = line(m.single && !m.hidden ? 'Pago único del contrato' : `Total del contrato, ${m.months} meses`, sum('D'), net);
   let final = base;
   if (Math.abs(off) > 0.01) { const r = line('Descuento', String(off), off); final = line('Total con descuento', `B${base}+B${r}`, m.net); }
   line('Total del contrato con IVA', `B${final}*(1+${IVA})`, m.net * 1.19);

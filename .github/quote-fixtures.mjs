@@ -55,11 +55,13 @@ export function defender({ users = 52, months = 12, billing = 'mensual', company
     totals: { setup: money(single ? t.net : 0), monthly: money(single ? 0 : t.monthly), projection: Array.from({ length: months }, (_, i) => ({ month: i + 1, ...money(single ? (i ? 0 : t.net) : t.monthly) })), contract: money(t.net) } };
 }
 export const scenarios = { ots, otsSmall, otsStress, absorbed, neoff, defender: defender(), defenderUnico: defender({ users: 45, months: 24, billing: 'unico' }),
-  defenderCorto: defender({ users: 45, months: 24, billing: 'unico', qty: { DEF_HW_INDOOR: 0, DEF_HW_OUTDOOR: 1, DEF_HW_PORTABLE: 0, DEF_HW_ALARM: 1, DEF_TAG_STD: 45 }, product: { delivery: '' } }) };
+  defenderCorto: defender({ users: 45, months: 24, billing: 'unico', qty: { DEF_HW_INDOOR: 0, DEF_HW_OUTDOOR: 1, DEF_HW_PORTABLE: 0, DEF_HW_ALARM: 1, DEF_TAG_STD: 45 }, product: { delivery: '' } }),
+  defenderSinPago: defender({ users: 45, months: 24, billing: 'unico', product: { payment: 'hide' } }), defenderSinPagoMensual: defender({ product: { payment: 'hide' } }) };
 /** Muchos largos distintos, para que los cortes de hoja caigan en todos los lugares posibles. */
 const lines = (n) => Array.from({ length: n }, (_, i) => `Condición adicional ${i + 1}, con un texto de prueba.`).join('\n');
 export const sweep = [
   ...['mensual', 'unico'].flatMap((billing) => Array.from({ length: 31 }, (_, n) => [`defender ${billing} ${n}`, defender({ billing, notes: lines(n) })])),
+  ...Array.from({ length: 31 }, (_, n) => [`defender sin pago ${n}`, defender({ notes: lines(n), product: { payment: 'hide' } })]),
   ...Array.from({ length: 10 }, (_, n) => [`defender sin ${n} equipos`, defender({ billing: 'unico', qty: Object.fromEntries(DEFENDER_PRICES.filter((x) => x[0].startsWith('DEF_HW_')).slice(0, n).map((x) => [x[0], 0])) })]),
   ...Array.from({ length: 31 }, (_, n) => [`ots notas ${n}`, { ...ots, notes: lines(n) }]),
   ...Array.from({ length: 31 }, (_, n) => [`ots complementos ${n}`, { ...ots, optionalItems: packs(n) }]),

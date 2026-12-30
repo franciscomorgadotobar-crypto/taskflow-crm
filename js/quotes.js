@@ -655,7 +655,9 @@ function buildDefenderEmail(quote, lead) {
     contact ? 'Estimado ' + contact + ':' : 'Estimados:', '',
     'Junto con saludar, te comparto la ' + (version > 1 ? 'cotización ajustada' : 'propuesta') + ' de TaskFlow Defender para ' + company +
       ' (' + (quote.number || 'sin número') + (version > 1 ? ', versión ' + version : '') + ').', '',
-    monthly > 0
+    quote.productConfig?.payment === 'hide'
+      ? 'El valor es de ' + uf(quote.subtotalNeto) + ' netos, más IVA, por un contrato de ' + months + ' meses.'
+      : monthly > 0
       ? 'El valor es de ' + uf(monthly) + ' netos al mes, más IVA, por un contrato de ' + months + ' meses y sin pago inicial. El total del contrato es de ' + uf(quote.subtotalNeto) + ' netos.'
       : 'El valor es de ' + uf(quote.subtotalNeto) + ' netos, más IVA, en un pago único por un contrato de ' + months + ' meses.', '',
     'La propuesta incluye:', '', ...scope.map((x) => '• ' + x + '.')

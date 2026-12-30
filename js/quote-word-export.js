@@ -258,7 +258,7 @@ export async function createQuoteWordBlob(rawDoc, lib) {
     const row = (name, n) => [name, uf(n), ...(money ? [clp(n)] : [])];
     put(grid({ head: ['Valores netos', d.single ? 'UF' : 'UF al mes', ...(money ? [d.single ? 'CLP' : 'CLP al mes'] : [])],
       rows: d.groups.map((g) => row(g.letter + '. ' + g.name, d.single ? g.total : g.monthly)),
-      subtotal: row(d.single ? 'Pago único del contrato' : 'Cuota mensual', d.single ? d.net : d.monthly) }, [5000, 2300, 2900]));
+      subtotal: row(d.hidden ? 'Total del contrato' : d.single ? 'Pago único del contrato' : 'Cuota mensual', d.single ? d.net : d.monthly) }, [5000, 2300, 2900]));
     put(p(d.single ? 'Con IVA: ' + uf(d.total) + '.' : 'Total del contrato de ' + d.months + ' meses, valor neto: ' + uf(d.net) + (money ? ' (' + clp(d.net) + ')' : '') + '. Con IVA: ' + uf(d.monthlyVat) + ' al mes y ' + uf(d.total) + ' por el contrato.'));
     if (model.optional.length) put(heading('Complementos opcionales'), ...bullets(model.optional.map((x) => [x.name, x.quantity + ' × ' + x.unit])));
     put(heading('6. Condiciones comerciales'), ...bullets(d.conditions));
