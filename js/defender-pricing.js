@@ -157,3 +157,25 @@ export function defenderDocumentSummary(doc) {
   return { groups: groups.filter(g => g.monthly !== 0), singlePayment: all.every(x => x.periodicity === 'unico'), monthly: Number(doc.totals?.monthly?.net || 0), contract: Number(doc.totals?.contract?.net || 0),
     ufValue: Number(doc.ufValue || 0), months: Number(doc.contractMonths || 0) };
 }
+
+export function defenderProposalSections(doc) {
+  const d = defenderDocumentSummary(doc);
+  if (!d) return [];
+  const lines = doc.lines || [];
+  const has = re => lines.some(x => re.test(x.code || ''));
+  const users = lines.filter(x => /_SW_/.test(x.code)).reduce((n,x)=>n+Number(x.quantity||0),0);
+  const client = doc.client?.company || 'la institución';
+  const municipal = /municipal/i.test(client);
+  const benefits = ['Trazabilidad individual del equipamiento y registro digital de entregas y devoluciones.', 'Menor carga administrativa y mejor información para la gestión de activos.', 'Protección del patrimonio y apoyo a la rendición de cuentas.'];
+  const flow = ['Identificación del usuario y asociación del equipamiento a su registro.'];
+  if (has(/HW_TUNNEL/)) flow.push('Lectura RFID del equipamiento mediante el túnel Defender.');
+  if (has(/HW_OUTDOOR|HW_INDOOR/)) flow.push('Lectura RFID en puntos de control mediante las antenas seleccionadas; su operación requiere infraestructura compatible.');
+  if (has(/HW_ALARM/)) flow.push('Alertas mediante los kits de alarma incluidos.');
+  flow.push('Consulta de asignaciones y devoluciones en la plataforma.');
+  return [
+    {title:'1. Quiénes somos', paragraphs:['4R Labs es una empresa chilena de tecnología que desarrolla software y hardware para la gestión operacional, inventarios, activos y trazabilidad de procesos.']},
+    {title:'2. Qué es TaskFlow Defender', paragraphs:['Solución integrada de RFID y software para controlar la entrega y devolución del equipamiento de seguridad.', 'Objetivo: disponer de registros digitales confiables del equipamiento asignado.', 'Cómo funciona: ', ...flow]},
+    {title:'3. Beneficios para '+client, paragraphs:[...benefits, ...(municipal?['Apoyo a la gestión del equipamiento de seguridad municipal.']:[])]},
+    {title:'4. Supuestos de la cotización', paragraphs:[users+' usuarios activos estimados.', 'Contrato de '+d.months+' meses; '+(d.singlePayment?'pago único.':'cuotas mensuales.'), ...lines.filter(x=>!/_SW_/.test(x.code)).map(x=>x.quantity+' × '+x.name), 'El cliente proporciona espacio, energía, conectividad y nóminas. Los elementos no cotizados no están incluidos.']}
+  ];
+}
