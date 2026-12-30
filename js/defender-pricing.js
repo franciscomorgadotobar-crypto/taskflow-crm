@@ -148,12 +148,12 @@ export function defenderNotes(input = {}) {
 /** Four categories reconstructed only from saved lines; no live catalog price lookup. */
 export function defenderDocumentSummary(doc) {
   const all = doc.lines || [];
-  if (!all.length || !all.every(x => isDefender2026Code(x.code))) return null;
+  if (!all.length || !all.every(x => /^(DEF26_\d+_|DEF_)/.test(String(x.code || '')))) return null;
   const groups = [
     ['HW_', 'Hardware en arriendo'], ['TAG_', 'Etiquetas RFID'],
     ['SETUP_', 'Implementación'], ['SW_', 'Software por usuario activo']
-  ].map(([prefix, name]) => ({ name, monthly: all.filter(x => x.code.replace(/^DEF26_\d+_/, '').startsWith(prefix))
+  ].map(([prefix, name]) => ({ name, monthly: all.filter(x => x.code.replace(/^(DEF26_\d+_|DEF_)/, '').startsWith(prefix))
     .reduce((n, x) => n + Number(x.total || 0), 0) }));
-  return { groups, monthly: Number(doc.totals?.monthly?.net || 0), contract: Number(doc.totals?.contract?.net || 0),
+  return { groups: groups.filter(g => g.monthly !== 0), singlePayment: all.every(x => x.periodicity === 'unico'), monthly: Number(doc.totals?.monthly?.net || 0), contract: Number(doc.totals?.contract?.net || 0),
     ufValue: Number(doc.ufValue || 0), months: Number(doc.contractMonths || 0) };
 }
