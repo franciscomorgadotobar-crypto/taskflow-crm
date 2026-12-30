@@ -205,7 +205,7 @@ function closing(doc, phrase, brand) {
 const section = (title, body, { number = '', keep = false, page = false, cls = '' } = {}) =>
   `<section class="d-sec ${cls}" data-title="${e(title)}" data-number="${number}"${keep ? ' data-keep' : ''}${page ? ' data-page' : ''}>
     <h2>${number ? `<i>${number}</i>` : ''}${e(title)}</h2>${body}</section>`;
-const checks = (xs, cls = '') => `<ul class="d-ok d-dos ${cls}" data-split>${xs.map((x) => (Array.isArray(x)
+const checks = (xs, cls = 'd-dos') => `<ul class="d-ok ${cls}" data-split>${xs.map((x) => (Array.isArray(x)
   ? `<li><b>${e(x[0])}</b>${e(x[1])}</li>` : `<li>${e(x)}</li>`)).join('')}</ul>`;
 const tableHtml = (head, rows, { cls = '', foot = '' } = {}) => `<table class="${cls}" data-split><thead><tr>${head.map((h) => `<th>${e(h)}</th>`).join('')}</tr></thead>
   <tbody>${rows.join('')}${foot}</tbody></table>`;
@@ -242,12 +242,12 @@ function defenderDoc(doc) {
     section('Quiénes somos', m.about.map((x) => `<p class="d-p">${e(x)}</p>`).join(''), { number: 1 }),
     section('Qué es TaskFlow Defender', `<p class="d-p">${e(m.what)}</p><p class="d-obj"><b>Objetivo</b>${e(m.goal)}</p>
       <div class="d-g"><h3>Cómo funciona</h3><ol class="d-pasos">${m.steps.map(([a, b], i) => `<li><span>${i + 1}</span><b>${e(a)}</b>${e(b)}</li>`).join('')}</ol></div>${photos}`, { number: 2 }),
-    section(`Beneficios para ${m.target}`, checks(m.benefits, 'd-ben'), { number: 3, page: true }),
+    section(`Beneficios para ${m.target}`, checks(m.benefits, 'd-dos d-ben'), { number: 3, page: true }),
     section('Supuestos de la cotización', `<p class="d-p">Esta cotización se preparó con los siguientes supuestos. Si alguno cambia, los valores se ajustan.</p>
       <table class="d-def d-sup" data-split><tbody>${m.assumptions.map(([a, b]) => `<tr><td><b>${e(a)}</b></td><td>${e(b)}</td></tr>`).join('')}</tbody></table>`, { number: 4 }),
     section('Cotización', `<p class="d-p">${e(m.intro)}</p>${m.groups.map(table).join('')}${summary}`, { number: 5, page: true, cls: 'd-junto' }),
     extras,
-    section('Condiciones comerciales', checks(m.conditions), { number: 6 }),
+    section('Condiciones comerciales', checks(m.conditions, 'd-lista'), { number: 6 }),
     closing(doc, 'Quedamos a disposición para resolver dudas, ajustar los supuestos o coordinar una demostración de TaskFlow Defender.', 'TaskFlow Defender')
   ];
 }
@@ -305,7 +305,7 @@ function servicesDoc(doc) {
       ? { label: 'Total mensual', main: fmtCurrency(t.monthly?.total, cur), detail: `Al mes, IVA incluido. Contrato ${total}, ${months} meses.` }
       : { label: 'Valor total del contrato', main: total, detail: `Pago único, IVA incluido. Contrato de ${months} meses.` }),
     early ? section('Acceso Anticipado TaskFlow', `<p class="d-p">Piloto de ${e(early.days)} días, con un precio de ${fmtCurrency(early.pilotPrice, cur)}. Los precios siguientes corresponden a la contratación posterior, que es opcional.</p>
-      ${checks([['Alcance', early.scope], ['Condiciones', early.conditions], ['Beneficio posterior', early.benefit === '40x6' ? '40% por seis meses' : early.benefit === 'preferential12' ? 'Tarifa preferencial por doce meses' : 'Sin descuento']].filter((x) => x[1]), 'd-ben')}`, { keep: true }) : '',
+      ${checks([['Alcance', early.scope], ['Condiciones', early.conditions], ['Beneficio posterior', early.benefit === '40x6' ? '40% por seis meses' : early.benefit === 'preferential12' ? 'Tarifa preferencial por doce meses' : 'Sin descuento']].filter((x) => x[1]), 'd-dos d-ben')}`, { keep: true }) : '',
     section('Propuesta económica', lines.length ? table : '<p>No se han seleccionado servicios.</p>'),
     values,
     doc.commercialInfo?.length ? section('Incluidos', checks(doc.commercialInfo.filter(Boolean)), { keep: true }) : '',
@@ -411,6 +411,8 @@ export function paginateQuoteDoc(root) {
       target.append(node);
       if (fits()) { if (node.tagName !== 'H2') started = true; continue; }
       node.remove();
+      // Si el título no cupo, la hoja nueva ya lo lleva en su cabecera: no se repite.
+      if (node.tagName === 'H2') { target.remove(); target = fresh(); continue; }
       for (let guard = 0; guard < 60; guard++) {
         const split = node.hasAttribute('data-split') ? node : null;
         if (split) {
