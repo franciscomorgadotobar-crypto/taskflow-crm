@@ -1735,7 +1735,7 @@ export function quoteDocHtml(doc) {
             <strong>−${amount(prices.savedWithVat)} ${cur}</strong>
           </div>
           <div class="qd-economic-summary-value qd-economic-after">
-            <span>${recurring ? 'Total mensual' : 'Total puesta en marcha'} con descuento (IVA incluido)</span>
+            <span>${recurring ? 'Total mensual' : label} con descuento (IVA incluido)</span>
             <strong>${amount(prices.finalWithVat)} ${cur}</strong>
           </div>
         </div>
@@ -1781,7 +1781,7 @@ export function quoteDocHtml(doc) {
         <p>Las capacidades y condiciones que se presentan a continuación corresponden a los servicios seleccionados para su operación.</p>
       </section>
       ${early ? `<section class="qd-commercial"><h3>Acceso Anticipado TaskFlow</h3><p>Piloto: ${e(early.days)} días. Precio piloto: ${amount(early.pilotPrice)}.</p><p>Alcance: ${e(early.scope)}</p><p>Condiciones: ${e(early.conditions)}</p><p>Beneficio posterior: ${e(early.benefit === '40x6' ? '40 % por seis meses' : early.benefit === 'preferential12' ? 'Tarifa preferencial por doce meses' : 'Sin descuento')}</p><p>Los precios siguientes corresponden a contratación posterior opcional.</p></section>` : ''}
-      ${cleanNotes ? `<p class="qd-notes"><strong>Observaciones:</strong> ${e(cleanNotes)}</p>` : ''}
+      ${cleanNotes ? `<p class="qd-notes"><strong>${defender ? "Condiciones comerciales" : "Observaciones"}:</strong> ${e(cleanNotes)}</p>` : ''}
       ${commercialInfo.length ? `
         <section class="qd-commercial qd-included-benefits">
           <h4>Incluidos</h4>
@@ -1790,11 +1790,11 @@ export function quoteDocHtml(doc) {
 
       <section class="qd-price-section qd-unified-economics">
         <h3 class="qd-economic-title">Propuesta económica</h3>
-        <p class="qd-economic-caption">${defender ? 'Sin pago inicial. Cuotas netas en UF, más IVA. Software por usuario activo.' : 'Servicios de pago único y suscripción mensual. Los importes de cada modalidad se calculan por separado.'}</p>
-        ${defender ? `<div class="qd-financial-group"><h4>Resumen Defender · cuota mensual neta</h4>
-          <table class="qd-table"><thead><tr><th>Componente</th><th class="num">UF/mes</th></tr></thead><tbody>
+        <p class="qd-economic-caption">${defender ? (defender.singlePayment ? 'Pago único por todo el contrato. Valores netos en UF, más IVA.' : 'Sin pago inicial. Cuotas netas en UF, más IVA. Software por usuario activo.') : 'Servicios de pago único y suscripción mensual. Los importes de cada modalidad se calculan por separado.'}</p>
+        ${defender ? `<div class="qd-financial-group"><h4>Resumen Defender · ${defender.singlePayment ? "pago único neto" : "cuota mensual neta"}</h4>
+          <table class="qd-table"><thead><tr><th>Componente</th><th class="num">${defender.singlePayment ? "UF contrato" : "UF/mes"}</th></tr></thead><tbody>
           ${defender.groups.map(g => `<tr><td>${e(g.name)}</td><td class="num">${amount(g.monthly)}</td></tr>`).join('')}
-          <tr><td><strong>Total mensual neto</strong></td><td class="num"><strong>${amount(defender.monthly)}</strong></td></tr>
+          ${defender.singlePayment ? "" : `<tr><td><strong>Total mensual neto</strong></td><td class="num"><strong>${amount(defender.monthly)}</strong></td></tr>`}
           <tr><td>Total contrato neto</td><td class="num">${fmtAmount(defender.contract, cur)}</td></tr></tbody></table>
           ${defender.ufValue > 0 ? `<p>CLP referencial: ${fmtAmount(defender.monthly * defender.ufValue, 'CLP')} al mes · ${fmtAmount(defender.contract * defender.ufValue, 'CLP')} contrato (UF de referencia: ${fmtAmount(defender.ufValue, 'CLP')} CLP).</p>` : ''}
           </div>` : ''}
@@ -1804,8 +1804,8 @@ export function quoteDocHtml(doc) {
         </div>`).join('') : '<p class="qd-empty">No se han seleccionado servicios.</p>'}
         <div class="qd-economic-summary">
           <h4>Resumen de valores</h4>
-          ${setup.length ? summaryRow(t.setup, 'Total puesta en marcha', false) : ''}
-          ${summaryRow(t.monthly, 'Total mensual', true)}
+          ${setup.length ? summaryRow(t.setup, defender?.singlePayment ? 'Pago único del contrato' : 'Total puesta en marcha', false) : ''}
+          ${defender?.singlePayment ? '' : summaryRow(t.monthly, 'Total mensual', true)}
         </div>
       </section>
 
@@ -1827,18 +1827,18 @@ export function quoteDocHtml(doc) {
       </section>` : ''}
 
       <section class="qd-projection-summary">
-      <h4>Proyección de valores mensuales <span class="qd-muted">(IVA incluido)</span></h4>
+      <h4>${defender?.singlePayment ? "Resumen del contrato" : "Proyección de valores mensuales"} <span class="qd-muted">(IVA incluido)</span></h4>
       <div class="qd-months">${(t.projection || [])
         .map((p) => `<div><span>Mes ${p.month}</span><strong>${amount(p.total)}</strong></div>`)
         .join('')}</div>
 
       <div class="qd-totals qd-contract">
-        ${absorbed ? '' : `<div><span>Neto contrato (${e(doc.contractMonths)} meses + habilitación)</span><span>${amount(t.contract?.net)}</span></div>
+        ${absorbed ? '' : `<div><span>Neto contrato (${e(doc.contractMonths)} meses${defender ? "" : " + habilitación"})</span><span>${amount(t.contract?.net)}</span></div>
         <div><span>IVA 19%</span><span>${amount(t.contract?.iva)}</span></div>`}
         <div class="qd-final"><span>Valor total del contrato ${cur} (IVA incluido)</span><span>${amount(t.contract?.total)}</span></div>
       </div>
       </section>
-      <section class="qd-closing qd-roadmap">
+      ${defender ? '' : `      <section class="qd-closing qd-roadmap">
         <div class="qd-closing-intro">
           <span>IMPLEMENTACIÓN TASKFLOW</span>
           <h4>Próximos pasos: de la contratación a la operación</h4>
@@ -1850,7 +1850,7 @@ export function quoteDocHtml(doc) {
             <p>${e(step.body)}</p>
           </li>`).join('')}
         </ol>
-      </section>
+      </section>`}
     </div>`;
 }
 
