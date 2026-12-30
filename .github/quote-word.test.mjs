@@ -74,4 +74,8 @@ const internalXml = await internalZip.file('word/document.xml').async('string');
 assert.ok(internalXml.includes('Reparaciones / laboratorio'));
 assert.ok(internalXml.includes('trazabilidad de reparaciones'));
 assert.ok(internalXml.includes('Detalle personalizado del cliente.'));
+// Valores que cambian durante el contrato: se agrupan por tramo.
+const ranged = await JSZip.loadAsync(Buffer.from(await (await createQuoteWordBlob({ ...sample, totals: { ...sample.totals, projection: sample.totals.projection.map((x, i) => ({ ...x, total: i < 6 ? 5.26 : 8.09 })) } }, docx)).arrayBuffer()));
+const rangedXml = await ranged.file('word/document.xml').async('string');
+assert.ok(rangedXml.includes('Meses 1 a 6') && rangedXml.includes('Meses 7 a 12'));
 console.log('QUOTE WORD DOCX PASS', file.size, alternate.size, internalBlob.size);
