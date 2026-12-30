@@ -35,7 +35,7 @@ import { buildQuoteOptionalItems, itemsOfPriceList, quoteGroupsOf, quotePlanLabe
 import { readOptionalQuoteData } from './quote-optionals.js';
 import { QUOTE_IMPLEMENTATION_STEPS } from './quote-implementation.js';
 import { quoteDiscountComparison, quoteDiscountPercent } from './quote-commercial-pricing.js';
-import { DEFENDER_DEFAULT, DEFENDER_HARDWARE, DEFENDER_TAGS, DEFENDER_PROFILES, calculateDefender, defenderDocumentSummary } from './defender-pricing.js';
+import { DEFENDER_DEFAULT, DEFENDER_HARDWARE, DEFENDER_TAGS, DEFENDER_PROFILES, calculateDefender, defenderDocumentSummary, defenderProposalSections } from './defender-pricing.js';
 import { clientServiceName, clientServiceScope, clientServiceQuantity, clientServiceModule, catalogServiceName, isInternalRepairService } from './quote-client-copy.js';
 import { isAdmin, isReadOnly, isSuper, session } from './auth.js';
 import { availableTutorialsForRole, teamTutorialStatus } from './tutorials.js';
@@ -1781,7 +1781,8 @@ export function quoteDocHtml(doc) {
         <p>Las capacidades y condiciones que se presentan a continuación corresponden a los servicios seleccionados para su operación.</p>
       </section>
       ${early ? `<section class="qd-commercial"><h3>Acceso Anticipado TaskFlow</h3><p>Piloto: ${e(early.days)} días. Precio piloto: ${amount(early.pilotPrice)}.</p><p>Alcance: ${e(early.scope)}</p><p>Condiciones: ${e(early.conditions)}</p><p>Beneficio posterior: ${e(early.benefit === '40x6' ? '40 % por seis meses' : early.benefit === 'preferential12' ? 'Tarifa preferencial por doce meses' : 'Sin descuento')}</p><p>Los precios siguientes corresponden a contratación posterior opcional.</p></section>` : ''}
-      ${cleanNotes ? `<p class="qd-notes"><strong>${defender ? "Condiciones comerciales" : "Observaciones"}:</strong> ${e(cleanNotes)}</p>` : ''}
+      ${defender ? defenderProposalSections(doc).map(section => `<section class="qd-commercial"><h3>${e(section.title)}</h3>${section.paragraphs.map(p=>`<p>${e(p)}</p>`).join("")}</section>`).join("") : ""}
+      ${!defender && cleanNotes ? `<p class="qd-notes"><strong>${defender ? "Condiciones comerciales" : "Observaciones"}:</strong> ${e(cleanNotes)}</p>` : ''}
       ${commercialInfo.length ? `
         <section class="qd-commercial qd-included-benefits">
           <h4>Incluidos</h4>
@@ -1789,7 +1790,7 @@ export function quoteDocHtml(doc) {
         </section>` : ''}
 
       <section class="qd-price-section qd-unified-economics">
-        <h3 class="qd-economic-title">Propuesta económica</h3>
+        <h3 class="qd-economic-title">${defender ? "5. Cotización" : "Propuesta económica"}</h3>
         <p class="qd-economic-caption">${defender ? (defender.singlePayment ? 'Pago único por todo el contrato. Valores netos en UF, más IVA.' : 'Sin pago inicial. Cuotas netas en UF, más IVA. Software por usuario activo.') : 'Servicios de pago único y suscripción mensual. Los importes de cada modalidad se calculan por separado.'}</p>
         ${defender ? `<div class="qd-financial-group"><h4>Resumen Defender · ${defender.singlePayment ? "pago único neto" : "cuota mensual neta"}</h4>
           <table class="qd-table"><thead><tr><th>Componente</th><th class="num">${defender.singlePayment ? "UF contrato" : "UF/mes"}</th></tr></thead><tbody>
@@ -1838,7 +1839,7 @@ export function quoteDocHtml(doc) {
         <div class="qd-final"><span>Valor total del contrato ${cur} (IVA incluido)</span><span>${amount(t.contract?.total)}</span></div>
       </div>
       </section>
-      ${defender ? '' : `      <section class="qd-closing qd-roadmap">
+      ${defender ? `<section class="qd-commercial"><h3>6. Condiciones comerciales</h3><p>${e(cleanNotes)}</p></section><section class="qd-commercial"><h3>7. Contacto</h3><p>${e(doc.owner || "")} · 4R Labs · TaskFlow Defender</p></section>` : `      <section class="qd-closing qd-roadmap">
         <div class="qd-closing-intro">
           <span>IMPLEMENTACIÓN TASKFLOW</span>
           <h4>Próximos pasos: de la contratación a la operación</h4>
