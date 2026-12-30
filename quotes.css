@@ -275,7 +275,7 @@
 .d-pasos li span{display:block;color:#3970b3;font-weight:700;font-size:18px;line-height:1.2;margin-bottom:4px}
 .d-ok{list-style:none}.d-ok li{position:relative;padding:0 12px 5px 21px}
 .d-ok li::before{content:"";position:absolute;left:2px;top:4px;width:9px;height:5px;border-left:2px solid #3970b3;border-bottom:2px solid #3970b3;transform:rotate(-45deg)}
-.d-dos{display:flex;flex-wrap:wrap}.d-dos li{width:50%}
+.d-lista li{padding-bottom:6px}.d-dos{display:flex;flex-wrap:wrap}.d-dos li{width:50%}
 .d-nota{font-size:11.2px;color:#5b6472}
 .d-cab{display:flex;justify-content:space-between;align-items:center;padding:34px 53px 13px;border-bottom:3px solid #c8e8fd}
 .d-cab h2{flex:1;font-size:21px;font-weight:700;margin:0}.d-cab img{width:186px;height:37px;display:block}.d-cab small{font-size:12px;font-weight:500;color:#5b6472}
