@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises';
 // PDF real de cada tipo de cotización: hojas completas, nada cortado y el cierre al final.
 const shots = process.env.SHOTS_DIR;
 const browser = await chromium.launch({ headless: true });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
 try {
   const response = await page.goto('http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded' });
   if (!response?.ok()) throw new Error('No se pudo iniciar el sitio local para probar PDF');

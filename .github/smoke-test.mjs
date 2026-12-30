@@ -8,7 +8,7 @@ const cases = [
 
 try {
   for (const testCase of cases) {
-    const page = await browser.newPage({ viewport: testCase.viewport, locale: 'en-US' });
+    const page = await browser.newPage({ viewport: testCase.viewport, locale: 'en-US', serviceWorkers: 'block' });
     const pageErrors = [];
     const consoleErrors = [];
 

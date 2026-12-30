@@ -5,7 +5,7 @@ import JSZip from 'jszip';
 
 const browser = await chromium.launch({ headless: true, acceptDownloads: true });
 try {
-  const page = await browser.newPage({ acceptDownloads: true });
+  const page = await browser.newPage({ acceptDownloads: true, serviceWorkers: 'block' });
   await page.goto('http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded' });
   await page.addScriptTag({ path: 'node_modules/docx/dist/index.umd.cjs' });
   const libraryReady = await page.evaluate(() => !!(window.docx?.Document && window.docx?.Packer?.toBlob));
