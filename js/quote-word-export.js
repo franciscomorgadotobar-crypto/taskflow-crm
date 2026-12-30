@@ -1,4 +1,4 @@
-import { defenderDocumentSummary } from './defender-pricing.js';
+import { defenderDocumentSummary, defenderProposalSections } from './defender-pricing.js';
 import { clientServiceName, clientServiceScope, clientServiceModule, catalogServiceName } from './quote-client-copy.js';
 import { readOptionalQuoteData } from './quote-optionals.js';
 import { QUOTE_IMPLEMENTATION_STEPS } from './quote-implementation.js';
@@ -52,6 +52,7 @@ export function quoteWordModel(rawDoc = {}) {
   const money = (value) => (defender && currency === 'UF' ? Number(value || 0).toLocaleString('es-CL',{minimumFractionDigits:2,maximumFractionDigits:4}) : fmtAmount(value, currency)) + ' ' + currency;
   return {
     defender,
+    proposalSections: defenderProposalSections(doc),
     number: doc.number || 'Cotización en preparación',
     version: doc.version || 1,
     issuer: doc.issuer || {},
@@ -166,12 +167,13 @@ export async function createQuoteWordBlob(rawDoc, lib) {
   put(line('Vendedor', model.owner), line('Fecha', model.quoteDate));
   put(line('Vigencia hasta', model.validUntil), line('Contrato considerado', model.contractMonths + ' meses'));
 
-  if (model.notes) put(heading(model.defender ? 'Condiciones comerciales' : 'Observaciones'), p(model.notes));
+  for (const section of model.proposalSections) put(heading(section.title), ...section.paragraphs.map(v=>p(v)));
+  if (!model.defender && model.notes) put(heading(model.defender ? 'Condiciones comerciales' : 'Observaciones'), p(model.notes));
   if (model.commercialInfo.length) {
     put(heading('Incluidos'));
     for (const benefit of model.commercialInfo) put(p('• ' + benefit));
   }
-  put(heading('Propuesta económica'));
+  put(heading(model.defender ? '5. Cotización' : 'Propuesta económica'));
   if (model.defender) {
     const d = model.defender;
     put(p(d.singlePayment ? 'Pago único por todo el contrato. Valores netos en UF, más IVA.' : 'Sin pago inicial. Cuotas netas en UF, más IVA; software por usuario activo.'));
@@ -226,6 +228,7 @@ export async function createQuoteWordBlob(rawDoc, lib) {
   if (!rawDoc.absorbIva) put(p('Neto del contrato: ' + model.money(contract.net) + ' · IVA 19%: ' + model.money(contract.iva)));
   put(subheading('Valor total del contrato (IVA incluido): ' + model.money(contract.total)));
 
+  if (model.defender) put(heading('6. Condiciones comerciales'), p(model.notes), heading('7. Contacto'), p(model.owner + ' · 4R Labs · TaskFlow Defender'));
   if (model.steps.length) put(heading('Próximos pasos: de la contratación a la operación'));
   for (let i = 0; i < model.steps.length; i++) {
     const step = model.steps[i];
