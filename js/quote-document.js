@@ -382,6 +382,8 @@ export function paginateQuoteDoc(root) {
     // Un título de grupo no queda solo al final de la hoja, ni un subtotal solo en la siguiente.
     while (to.lastElementChild?.hasAttribute('data-group')) from.prepend(to.lastElementChild);
     if (from.children.length === 1 && from.firstElementChild.classList.contains('d-gr') && to.children.length > 1) from.prepend(to.lastElementChild);
+    // Tampoco pasa una sola fila a la hoja siguiente.
+    if (from.children.length === 1 && to.children.length > 2 && !to.lastElementChild.previousElementSibling?.hasAttribute('data-group')) from.prepend(to.lastElementChild);
     if (!to.children.length) { copy.remove(); return false; }
     return true;
   };

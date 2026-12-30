@@ -221,6 +221,10 @@
   .qz-r-status { flex: 1 0 100%; display: flex; gap: 10px; align-items: center; }
   .qz-r-seller { display: none; }
   .qz-subs button span { display: none; }
+  /* El menú se abre a lo ancho de su fila, para no salir de la pantalla. */
+  .qz-actions:not(.qz-view-actions) { position: relative; width: 100%; }
+  .qz-actions:not(.qz-view-actions) .qz-menu { position: static; }
+  .qz-actions:not(.qz-view-actions) .qz-menu-list { left: 0; right: auto; }
   .qz-view-actions > button, .qz-view-actions .qz-menu { flex: 1 1 40%; }
   .qz-view-actions .qz-menu summary { justify-content: center; }
   .qz-view-actions .qz-menu:nth-of-type(1) .qz-menu-list { left: 0; right: auto; }
