@@ -84,7 +84,7 @@ export function quoteWordModel(rawDoc = {}) {
     })),
     totals: doc.totals || {},
     money,
-    steps: QUOTE_IMPLEMENTATION_STEPS.map((step) => ({ ...step }))
+    steps: (defender ? [] : QUOTE_IMPLEMENTATION_STEPS).map((step) => ({ ...step }))
   };
 }
 
@@ -166,7 +166,7 @@ export async function createQuoteWordBlob(rawDoc, lib) {
   put(line('Vendedor', model.owner), line('Fecha', model.quoteDate));
   put(line('Vigencia hasta', model.validUntil), line('Contrato considerado', model.contractMonths + ' meses'));
 
-  if (model.notes) put(heading('Observaciones'), p(model.notes));
+  if (model.notes) put(heading(model.defender ? 'Condiciones comerciales' : 'Observaciones'), p(model.notes));
   if (model.commercialInfo.length) {
     put(heading('Incluidos'));
     for (const benefit of model.commercialInfo) put(p('• ' + benefit));
@@ -174,9 +174,9 @@ export async function createQuoteWordBlob(rawDoc, lib) {
   put(heading('Propuesta económica'));
   if (model.defender) {
     const d = model.defender;
-    put(p('Sin pago inicial. Cuotas netas en UF, más IVA; software por usuario activo.'));
-    put(table(['Componente', 'Cuota mensual neta'], d.groups.map(g => [g.name, model.money(g.monthly)]).concat([
-      ['Total mensual neto', model.money(d.monthly)], ['Total contrato neto', fmtAmount(d.contract, model.currency) + ' ' + model.currency]
+    put(p(d.singlePayment ? 'Pago único por todo el contrato. Valores netos en UF, más IVA.' : 'Sin pago inicial. Cuotas netas en UF, más IVA; software por usuario activo.'));
+    put(table(['Componente', d.singlePayment ? 'Pago único neto' : 'Cuota mensual neta'], d.groups.map(g => [g.name, model.money(g.monthly)]).concat([
+      ...(d.singlePayment ? [] : [['Total mensual neto', model.money(d.monthly)]]), ['Total contrato neto', fmtAmount(d.contract, model.currency) + ' ' + model.currency]
     ])));
     if (d.ufValue > 0) put(p('CLP referencial: ' + fmtAmount(d.monthly * d.ufValue, 'CLP') + ' al mes · ' + fmtAmount(d.contract * d.ufValue, 'CLP') + ' contrato.'));
   }
@@ -207,9 +207,9 @@ export async function createQuoteWordBlob(rawDoc, lib) {
     ));
   };
   if (model.items.some((it) => it.periodicity === 'Pago único')) {
-    addComparison('Total puesta en marcha', setup);
+    addComparison(model.defender?.singlePayment ? 'Pago único del contrato' : 'Total puesta en marcha', setup);
   }
-  addComparison('Total mensual', monthly);
+  if (!model.defender?.singlePayment) addComparison('Total mensual', monthly);
 
   if (model.optional.length) {
     put(heading('Complementos opcionales — contratación por separado'));
@@ -218,7 +218,7 @@ export async function createQuoteWordBlob(rawDoc, lib) {
       {name:it.name,module:it.module,description:it.description}, it.periodicity, it.quantity, it.unit, it.total
     ]), [4300,1400,900,1700,1800]));
   }
-  put(heading('Proyección de valores mensuales (IVA incluido)'));
+  put(heading(model.defender?.singlePayment ? 'Resumen del contrato (IVA incluido)' : 'Proyección de valores mensuales (IVA incluido)'));
   const projection = (model.totals.projection || []).map((entry) => [
     'Mes ' + entry.month, model.money(entry.total)
   ]);
@@ -226,7 +226,7 @@ export async function createQuoteWordBlob(rawDoc, lib) {
   if (!rawDoc.absorbIva) put(p('Neto del contrato: ' + model.money(contract.net) + ' · IVA 19%: ' + model.money(contract.iva)));
   put(subheading('Valor total del contrato (IVA incluido): ' + model.money(contract.total)));
 
-  put(heading('Próximos pasos: de la contratación a la operación'));
+  if (model.steps.length) put(heading('Próximos pasos: de la contratación a la operación'));
   for (let i = 0; i < model.steps.length; i++) {
     const step = model.steps[i];
     put(subheading(String(i + 1).padStart(2, '0') + '  ' + step.period + ' — ' + step.title));
