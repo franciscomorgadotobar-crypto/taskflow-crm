@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'crm-personal-static-v110';
-const RUNTIME_CACHE = 'crm-personal-runtime-v110';
+const STATIC_CACHE = 'crm-personal-static-v111';
+const RUNTIME_CACHE = 'crm-personal-runtime-v111';
 const ALL_CACHES = [STATIC_CACHE, RUNTIME_CACHE];
 
 const CORE = [
