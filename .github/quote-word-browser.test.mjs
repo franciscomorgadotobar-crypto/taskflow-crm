@@ -54,6 +54,10 @@ try {
   assert.match(excel.name, /^P9010 Taskflow Defender - Municipalidad Ficticia · Seguridad Municipal\.xlsx$/);
   const sheet = await (await JSZip.loadAsync(excel.bytes)).file('xl/worksheets/sheet1.xml').async('string');
   assert.ok(sheet.includes('<f>') && /153\.6/.test(sheet), 'El Excel no trae fórmulas o la cuota no calza');
+  assert.equal(word.name, 'P9010 Taskflow Defender - Municipalidad Ficticia · Seguridad Municipal.docx');
+  const pdf = await get(() => page.evaluate(async () => { const { scenarios } = await import('/.github/quote-fixtures.mjs'); await (await import('./js/quote-pdf.js')).downloadQuotePdf(scenarios.defender); }));
+  assert.equal(pdf.name, 'P9010 Taskflow Defender - Municipalidad Ficticia · Seguridad Municipal.pdf');
+  assert.ok(pdf.bytes.subarray(0, 5).equals(Buffer.from('%PDF-')) && pdf.bytes.includes('/Title'), 'El PDF descargado no lleva título');
   if (process.env.SHOTS_DIR) { await writeFile(process.env.SHOTS_DIR + '/defender.docx', word.bytes); await writeFile(process.env.SHOTS_DIR + '/defender.xlsx', excel.bytes); await writeFile(process.env.SHOTS_DIR + '/ots.docx', bytes); }
   console.log('QUOTE WORD BROWSER DOWNLOAD PASS', download.suggestedFilename(), bytes.length);
 } finally {
