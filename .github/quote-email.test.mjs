@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { clientServiceName, clientServiceScope, clientServiceModule, catalogServiceName } from '../js/quote-client-copy.js';
 import { quoteDiscountPercent } from '../js/quote-commercial-pricing.js';
-import { isDefenderCode } from '../js/quote-products.js';
+import { isDefenderCode, neoffType, neoffPricePending, neoffTermsPending } from '../js/quote-products.js';
 import { defender } from './quote-fixtures.mjs';
 
 // Evalúa exactamente el generador del repositorio, sin red ni autenticación:
@@ -12,7 +12,7 @@ const marker = '/* ---------- Correo de cotización: propuesta comercial ejecuti
 assert.ok(file.includes(marker));
 const quoteCode = file.slice(file.indexOf(marker));
 const ctx = {
-  clientServiceName, clientServiceScope, quoteDiscountPercent, isDefenderCode,
+  clientServiceName, clientServiceScope, quoteDiscountPercent, isDefenderCode, neoffType, neoffPricePending, neoffTermsPending,
   fmtNumber: (x) => new Intl.NumberFormat('es-CL').format(Number(x || 0)),
   fmtCurrency: (x, cur='UF') => (cur === 'USD' ? 'US$' : cur) + ' ' +
     new Intl.NumberFormat('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(Number(x || 0)),
@@ -110,3 +110,9 @@ for (const billing of ['mensual', 'unico']) {
 }
 assert.ok(buildQuoteEmail(asQuote(defender({ billing: 'unico', months: 24 }))).body.includes('UF 3.091,20 netos, más IVA, en un pago único'));
 console.log('QUOTE COMMERCIAL EMAIL PASS',body.length);
+
+const neoff = buildQuoteEmail({client:{company:'Servicio de Salud Osorno'},productConfig:{neoff:{type:'levantamiento',scopeText:'Evaluación del estanque'}},items:[{code:'NEOFF_STUDY_SITE',unitPrice:0}]});
+assert.match(neoff.subject,/NEOFF.*levantamiento/);
+assert.match(neoff.body,/Evaluación del estanque/);
+assert.match(neoff.body,/valorización.*definirán/);
+assert.doesNotMatch(neoff.body,/TaskFlow|CLP 0/);

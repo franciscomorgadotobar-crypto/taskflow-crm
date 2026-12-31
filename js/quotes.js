@@ -672,7 +672,7 @@ function buildDefenderEmail(quote, lead) {
 
 /** Plantilla editable con datos de la cotización; no simula descuentos ni vigencias. */
 export function buildQuoteEmail(quote, lead) {
-  if (productOfQuote(quote) === 'neoff') {
+  if (quote.productConfig?.neoff || (quote.items || []).some(x => /^NEOFF_/.test(x.code || ''))) {
     const demo = neoffType(quote) === 'levantamiento';
     const pending = neoffPricePending(quote) || neoffTermsPending(quote);
     const company = lead?.company || quote.client?.company || 'su institución';
