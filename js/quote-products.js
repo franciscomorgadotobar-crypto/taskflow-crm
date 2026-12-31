@@ -148,10 +148,29 @@ export const sortOtsCodes = (a, b) => {
 /** El plan base acompaña a sus usuarios. */
 export const OTS_BASE_OF = { GE_APP: 'GE_BASE', GI_WEB: 'GI_BASE' };
 
+/* ---------- NEOFF ---------- */
+export const neoffType = (q = {}) => q.productConfig?.neoff?.type === 'levantamiento' ? 'levantamiento' : 'servicio';
+export const neoffTypeLabel = (q) => neoffType(q) === 'levantamiento' ? 'Levantamiento / demo' : 'Servicio';
+export const neoffPricePending = (q = {}) => {
+  const lines = q.lines || q.items;
+  return Array.isArray(lines) && lines.length
+    ? lines.some((x) => Number(x.unitPrice ?? x.unit_price ?? 0) <= 0)
+    : q.productConfig?.pricingPending === true;
+};
+export const neoffTermsPending = (q = {}) => neoffType(q) === 'servicio' && q.productConfig?.neoff?.contractTermPending === true;
+export const neoffGroup = (item = {}) => {
+  const code = String(item.code || '');
+  return /^NEOFF_HW_/.test(code) ? 'Hardware y dispositivos'
+    : /^NEOFF_STUDY_/.test(code) ? 'Levantamiento y evaluación'
+    : /^NEOFF_SETUP_/.test(code) ? 'Instalación y puesta en marcha'
+    : /^NEOFF_SW_/.test(code) ? 'Licencia y monitoreo' : item.category || 'Otros servicios';
+};
+
 /* ---------- Montos ---------- */
 
 /** Monto principal de una cotización, con los totales que calculó el servidor. */
 export function quoteAmount(quote, product, money) {
+  if (product === 'neoff' && (neoffPricePending(quote) || neoffTermsPending(quote))) return { main: 'Por definir', unit: 'valorización pendiente', contract: neoffTypeLabel(quote), extra: '' };
   const t = quote.totals || {};
   const months = Number(quote.contractMonths) || 0;
   const monthly = Number(t.monthly?.total || 0) > 0;

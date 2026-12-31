@@ -10,7 +10,7 @@ import { QUOTE_IMPLEMENTATION_STEPS } from './quote-implementation.js';
 import { readOptionalQuoteData } from './quote-optionals.js';
 import {
   DEFENDER_GROUPS, DEFENDER_PER_USER, defenderConfigOf, defenderGroupOf, defenderLineBase, defenderTagged, defenderTier,
-  defenderTotals, isDefenderCode, isDefenderSoftware
+  defenderTotals, isDefenderCode, isDefenderSoftware, neoffType, neoffPricePending, neoffGroup
 } from './quote-products.js';
 import { escapeHtml as e, fmtAmount, fmtCurrency, fmtDate, fmtMoney, fmtNumber } from './utils.js';
 
@@ -328,9 +328,63 @@ function servicesDoc(doc) {
   ];
 }
 
+/** NEOFF tiene dos propuestas: evaluación preliminar y servicio definido. */
+export function neoffDocModel(doc) {
+  const demo = neoffType(doc) === 'levantamiento';
+  const cfg = doc.productConfig?.neoff || {};
+  const pending = neoffPricePending(doc);
+  const cur = doc.currency || 'CLP';
+  const money = n => fmtCurrency(n, cur);
+  const lines = doc.lines || [];
+  const groups = [...new Set(lines.map(neoffGroup))].map(name => ({ name, lines:lines.filter(x=>neoffGroup(x)===name) }));
+  const t = doc.totals || {};
+  const termPending = demo || cfg.contractTermPending;
+  const title = demo ? 'NEOFF · Levantamiento y demostración' : 'NEOFF · Propuesta de servicio IoT';
+  const scope = String(cfg.scopeText || '').trim() || (demo ? 'Evaluar la necesidad de monitoreo, las condiciones de instalación y la factibilidad técnica de una solución NEOFF.' : 'Monitoreo remoto y trazabilidad de los activos seleccionados mediante NEOFF.');
+  const conditions = demo ? [
+    'Alcance preliminar, sujeto a revisión de antecedentes y validación en terreno.',
+    'La tecnología, cantidades definitivas, instalación, conectividad y licencia se precisarán después del levantamiento.',
+    'No constituye una contratación del servicio definitivo.'
+  ] : [
+    'La selección y cantidad de equipos están sujetas a las condiciones técnicas acordadas.',
+    'Modalidad: ' + (cfg.billing === 'unico' ? 'pago único' : 'hardware y habilitación más licencia mensual') + '.',
+    termPending ? 'Plazo del contrato por definir.' : 'Contrato de ' + Number(doc.contractMonths || 0) + ' meses.'
+  ];
+  const notes = quoteNotes(doc.notes).notes;
+  const amount = pending || (!demo && termPending) ? 'Por definir' : money(t.contract?.total);
+  return { demo,cfg,pending,cur,money,lines,groups,t,termPending,title,scope,conditions,notes,amount };
+}
+function neoffDoc(doc) {
+  const m=neoffDocModel(doc), {demo,pending,cur,money,t}=m;
+  const heading = pending ? 'Valorización pendiente' : demo ? 'Valor del levantamiento' : m.termPending ? 'Plazo pendiente' : 'Valor total';
+  const parts=[cover(doc,m.title,{label:heading,main:m.amount,detail:pending ? 'Documento preliminar · valores comerciales por definir.' : !demo && m.termPending ? 'El valor total se confirma al definir el plazo.' : demo ? 'IVA incluido. Alcance preliminar.' : 'IVA incluido.',hidePayment:demo || pending})];
+  parts.push(section(demo ? 'Objetivo del levantamiento' : 'Alcance del servicio', '<p class="d-p">'+e(m.scope)+'</p>'));
+  if (demo) {
+    if (m.lines.length) parts.push(section('Propuesta de evaluación',
+      '<p class="d-p">Considera revisión de antecedentes, evaluación de factibilidad y, cuando corresponda, demostración con equipamiento de referencia. La configuración definitiva se establece en una propuesta posterior.</p>' +
+      (pending ? '<p class="d-nota">Precio por definir. No implica gratuidad.</p>' : '<p class="d-p">Valor del levantamiento, IVA incluido: <b>'+e(m.amount)+'</b></p>')));
+  } else {
+    for (const group of m.groups) {
+      const rows = group.lines.map(x=>'<tr class="d-linea"><td><b>'+e(clientServiceName(x))+'</b><small>'+e(scopeText(x))+'</small></td><td>'+fmtNumber(x.quantity)+'</td><td>'+e(Number(x.unitPrice)>0 ? money(x.unitPrice) : 'Por definir')+'</td><td>'+e(Number(x.unitPrice)>0 ? money(x.total) : 'Por definir')+'<small>'+e(x.periodicity==='mensual'?'al mes':'pago único')+'</small></td></tr>');
+      parts.push(section(group.name,tableHtml(['Producto o servicio','Cant.','Unitario neto '+cur,'Total neto '+cur],rows,{cls:'d-ots'})));
+    }
+    if (pending) parts.push(section('Valorización','<p class="d-p">Uno o más conceptos están pendientes de precio. El total se determinará cuando se confirme la propuesta comercial.</p>'));
+    else {
+      let summary='';
+      if (m.lines.some(x=>x.periodicity==='mensual')) summary+='<p class="d-p">Licencia mensual con IVA: <b>'+e(money(t.monthly?.total))+'</b></p>';
+      if (m.lines.some(x=>x.periodicity==='unico')) summary+='<p class="d-p">Pago único con IVA: <b>'+e(money(t.setup?.total))+'</b></p>';
+      parts.push(section('Resumen de valores',summary+(m.termPending ? '<p class="d-nota">El total del contrato se determina al confirmar el plazo.</p>' : contractTotals(doc)),{keep:true}));
+    }
+    if (!pending) parts.push(optionalSection(doc));
+  }
+  parts.push(section(demo ? 'Consideraciones' : 'Condiciones comerciales',checks(m.conditions,'')+(m.notes ? m.notes.split(/\n+/).filter(Boolean).map(x=>'<p class="d-p">'+e(x)+'</p>').join('') : '')));
+  parts.push(closing(doc,'','NEOFF'));
+  return parts;
+}
+
 /** Documento sin paginar. Se ve completo aunque el navegador no alcance a medir las hojas. */
 export function quoteDocHtml(doc) {
-  const parts = isDefenderDoc(doc) ? defenderDoc(doc) : servicesDoc(doc);
+  const parts = doc.product === 'neoff' ? neoffDoc(doc) : isDefenderDoc(doc) ? defenderDoc(doc) : servicesDoc(doc);
   return `<div class="quote-doc" data-number="${e(doc.number || '')}">${parts.filter(Boolean).join('\n')}</div>`;
 }
 
