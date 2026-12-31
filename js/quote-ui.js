@@ -134,7 +134,7 @@ function priceListHtml(ui, product, lists) {
   const groups = [...new Set(items.map(groupName))];
   const row = (it) => {
     const price = defenderBasePrice(it);
-    return `<li class="${it.active ? '' : 'is-off'}"><span>${e(it.name)}${it.active ? '' : ' <small>Inactivo</small>'}</span>
+    return `<li class="${it.active ? '' : 'is-off'}"><span>${e(it.name)}${it.active ? '' : ' <small>Inactivo</small>'}${product === 'neoff' && it.costEstimateClp != null ? ' <small>Costo interno: ' + e(fmtCurrency(it.costEstimateClp,'CLP')) + '</small>' : ''}</span>
       ${editing ? `<span class="qz-price-edit"><input inputmode="decimal" data-price-item="${e(it.id)}" data-price-was="${price}" aria-label="Precio de ${e(it.name)}" value="${e(String(price).replace('.', ','))}">
           ${btn('edit-price-item', 'Detalle', { id: it.id, cls: 'small-btn' })}</span>`
         : `<b>${e(product === 'neoff' && !price ? 'Por definir' : fmtCurrency(price, list.currency))} <small>${priceUnit(it)}</small></b>`}</li>`;
@@ -230,12 +230,15 @@ export function neoffScopeHtml(b) {
   const cur = getPriceList(b.priceListId)?.currency || 'CLP';
   const qty = (x) => Number(lineByCode(b, x.code)?.quantity || 0);
   const price = (x) => Number(x.price) > 0 ? fmtCurrency(x.price, cur) + (x.periodicity === 'mensual' ? ' / mes' : '') : 'Precio por definir';
+  const costs = visible.filter(x=>qty(x)>0 && x.costEstimateClp != null);
+  const knownCost = costs.reduce((n,x)=>n+x.costEstimateClp*qty(x),0);
   return `<h3><i>2</i>Tipo de cotización y alcance</h3>
     ${segment('neoffType', 'Tipo', type, [['levantamiento','Levantamiento / demo'],['servicio','Servicio']])}
     <label>Alcance de la propuesta<textarea id="quoteNeoffScope" rows="3" placeholder="Qué se necesita evaluar o monitorear">${e(cfg.scopeText || '')}</textarea></label>
     <p class="qz-hint">${type === 'levantamiento' ? 'Documento breve, sin especificaciones definitivas de hardware. Selecciona el levantamiento y, si corresponde, equipos de prueba.' : 'Selecciona productos, cantidades, implementación y licencia según el alcance confirmado. Usa el medidor completo o sus componentes por separado para evitar duplicarlos.'}</p>
     ${type === 'servicio' ? segment('neoffBilling','Modalidad de la licencia', cfg.billing || 'mensual', [['mensual','Mensual'],['unico','Pago único']]) : ''}
-    ${groups.map(g => `<h4>${e(g)}</h4>${visible.filter(x=>neoffGroup(x)===g && (type !== 'servicio' || !/^NEOFF_SW_TANK_(MONTHLY|PREPAID)$/.test(x.code) || (cfg.billing === 'unico' ? x.periodicity === 'unico' : x.periodicity === 'mensual') || qty(x)>0)).map(x=>`<div class="qz-need"><span><b>${e(x.name)}</b><small>${e(price(x))}</small></span>${stepper('service',x.code,x.name,qty(x))}</div>`).join('')}`).join('')}
+    ${groups.map(g => `<h4>${e(g)}</h4>${visible.filter(x=>neoffGroup(x)===g && (type !== 'servicio' || !/^NEOFF_SW_TANK_(MONTHLY|PREPAID)$/.test(x.code) || (cfg.billing === 'unico' ? x.periodicity === 'unico' : x.periodicity === 'mensual') || qty(x)>0)).map(x=>`<div class="qz-need"><span><b>${e(x.name)}</b><small>${e(price(x))}${x.costEstimateClp != null ? ' · Costo interno: '+e(fmtCurrency(x.costEstimateClp,'CLP')) : ''}</small></span>${stepper('service',x.code,x.name,qty(x))}</div>`).join('')}`).join('')}
+    ${costs.length ? '<p class="qz-note">Costo interno referencial de los productos seleccionados: <b>'+e(fmtCurrency(knownCost,'CLP'))+'</b>. No se muestra al cliente.</p>' : ''}
     ${keptNote(b)}`;
 }
 

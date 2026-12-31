@@ -44,6 +44,7 @@ const fromDbPriceListItem = (r) => ({
   name: r.name,
   description: r.description || '',
   price: Number(r.price || 0),
+  costEstimateClp: r.cost_estimate_clp == null ? null : Number(r.cost_estimate_clp),
   periodicity: r.periodicity,
   category: r.category || '',
   active: r.active !== false,
@@ -316,6 +317,7 @@ export async function savePriceListItem(input) {
     category: input.category || '',
     active: input.active !== false
   };
+  if ('costEstimateClp' in input) row.cost_estimate_clp = input.costEstimateClp;
   const write = input.id
     ? supabase.from('price_list_items').update(row).eq('id', input.id).select('id')
     : supabase

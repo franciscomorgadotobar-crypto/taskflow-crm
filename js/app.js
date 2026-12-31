@@ -2141,6 +2141,9 @@ function openPriceItem(listId, itemId = '') {
   $('priceItemName').value = item?.name || '';
   $('priceItemDescription').value = item?.description || '';
   $('priceItemPrice').value = item ? defenderBasePrice(item) : '';
+  $('priceItemCostField').hidden = list.product !== 'neoff';
+  $('priceItemCost').value = item?.costEstimateClp ?? '';
+  if (list.product === 'neoff') $('priceItemPriceLabel').textContent = 'Precio de venta ' + list.currency + ' (0 = pendiente)';
   // El código identifica el concepto en el cálculo de Defender.
   $('priceItemCode').readOnly = isDefenderCode(item?.code);
   $('priceItemPeriodicity').value = item?.periodicity || 'mensual';
@@ -2171,6 +2174,8 @@ async function submitPriceItem(e) {
   const code = $('priceItemCode').value.trim();
   const name = $('priceItemName').value.trim();
   const price = $('priceItemPrice').value;
+  const cost = $('priceItemCost').value.trim();
+  if (!$('priceItemCostField').hidden && cost !== '' && (!Number.isFinite(Number(cost)) || Number(cost)<0)) return toast('Ingresa un costo interno válido.', 'error');
   if (!code || !name) return toast('Código y nombre son obligatorios.', 'error');
   if (price === '' || Number(price) < 0) return toast('Ingresa un precio válido.', 'error');
   const saved = await savePriceListItem({
@@ -2180,6 +2185,7 @@ async function submitPriceItem(e) {
     name,
     description: $('priceItemDescription').value.trim(),
     price: defenderListPrice(code, Number(price)),
+    ...($('priceItemCostField').hidden ? {} : {costEstimateClp:cost === '' ? null : Number(cost)}),
     periodicity: $('priceItemPeriodicity').value,
     category: $('priceItemCategory').value.trim(),
     active: $('priceItemActive').checked
