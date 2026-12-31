@@ -95,12 +95,13 @@ export async function createQuoteWordBlob(rawDoc, lib) {
     Document, Paragraph, TextRun, Table, TableRow, TableCell, Header, Footer,
     WidthType, AlignmentType, HeadingLevel, BorderStyle, Packer
   } = D;
-  // Colores del manual de marca TaskFlow.
-  const NAVY = '223154';
-  const BLUE = '3970B3';
-  const SKY = 'E9F5FE';
-  const MUTED = '53657C';
-  const BORDER = 'D7E3F2';
+  // NEOFF toma su propia paleta, manteniendo TaskFlow como marca gráfica.
+  const isNeoff = rawDoc.product === 'neoff';
+  const NAVY = isNeoff ? '1C1C3A' : '223154';
+  const BLUE = isNeoff ? '6C48DC' : '3970B3';
+  const SKY = isNeoff ? 'EEECF9' : 'E9F5FE';
+  const MUTED = isNeoff ? '565276' : '53657C';
+  const BORDER = isNeoff ? 'E3DFED' : 'D7E3F2';
   const p = (value, opts = {}) => new Paragraph({
     text: String(value ?? ''), spacing: { after: 105 }, ...opts
   });
@@ -161,6 +162,16 @@ export async function createQuoteWordBlob(rawDoc, lib) {
   const line = (k, v) => p(k + ': ' + (v || '—'));
   const notice = hasListNotice(rawDoc) ? [subheading(LIST_NOTICE[0]), p(LIST_NOTICE[1])] : [];
   const issuerName = model.issuer.commercialName || model.issuer.legalName || 'TaskFlow';
+  if (isNeoff && typeof window !== 'undefined' && D.ImageRun) {
+    try {
+      const asset = await fetch('assets/cotizacion/logo_azul.png');
+      if (asset.ok) put(new Paragraph({ children: [new D.ImageRun({
+        type: 'png', data: new Uint8Array(await asset.arrayBuffer()),
+        transformation: { width: 186, height: 37 }
+      })], spacing: { after: 140 } }));
+      else put(p('TaskFlow by 4R Labs'));
+    } catch { put(p('TaskFlow by 4R Labs')); }
+  }
   put(title((model.defender ? 'Propuesta TaskFlow Defender | ' : 'Propuesta comercial | ') + issuerName));
   put(p('Cotización ' + model.number + ' · Versión ' + model.version));
   if (model.issuer.legalName) put(p(model.issuer.legalName + (model.issuer.rut ? ' · RUT ' + model.issuer.rut : '')));

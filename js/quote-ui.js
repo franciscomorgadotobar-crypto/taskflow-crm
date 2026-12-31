@@ -45,11 +45,25 @@ function validity(q) {
 
 const normal = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+// Recordar los bloques abiertos durante filtros, actualizaciones y navegación.
+const openedQuoteCompanies = new Set();
+let companyToggleBound = false;
+function trackQuoteCompanies() {
+  if (companyToggleBound || typeof document === 'undefined') return;
+  document.addEventListener('toggle', (event) => {
+    const el = event.target;
+    if (!el.matches?.('details[data-quote-company]')) return;
+    if (el.open) openedQuoteCompanies.add(el.dataset.quoteCompany);
+    else openedQuoteCompanies.delete(el.dataset.quoteCompany);
+  }, true);
+  companyToggleBound = true;
+}
+
 function quoteRow(q, { product = false } = {}) {
   const m = amountOf(q);
   const versions = versionsOf(q.rootId);
   const next = versions.find((v) => v.version > q.version && !versions.some((x) => x.version > q.version && x.version < v.version));
-  const name = productOfQuote(q) === 'neoff' ? neoffTypeLabel(q) + (q.productConfig?.neoff?.billing === 'mensual' && neoffType(q) === 'servicio' ? ' · mensual' : q.productConfig?.neoff?.billing === 'unico' && neoffType(q) === 'servicio' ? ' · pago único' : '') : q.alternativeOfRootId ? `Alternativa${versions.length > 1 ? ` · versión ${q.version}` : ''}` : `Versión ${q.version}`;
+  const name = productOfQuote(q) === 'neoff' ? neoffTypeLabel(q) + (q.productConfig?.neoff?.billing === 'mensual' && neoffType(q) === 'servicio' ? ' · mensual' : q.productConfig?.neoff?.billing === 'unico' && neoffType(q) === 'servicio' ? ' · pago único' : '') + (q.alternativeOfRootId ? ' · alternativa' : '') + ` · v${q.version || 1}` : q.alternativeOfRootId ? `Alternativa${versions.length > 1 ? ` · versión ${q.version}` : ''}` : `Versión ${q.version}`;
   return `<li><button type="button" class="qz-row${q.isCurrent ? '' : ' is-old'}" data-action="view-quote" data-id="${e(q.id)}" data-quote-id="${e(q.id)}">
     <span class="qz-r-name"><b>${e(name)}</b><small>${e(q.number || 'Sin número')}${product ? ` · ${e(PRODUCTS[productOfQuote(q)].name)}` : ''}</small></span>
     <span class="qz-r-amount"><b>${e(m.main)}</b><small>${e(m.unit)}</small></span>
@@ -59,7 +73,7 @@ function quoteRow(q, { product = false } = {}) {
 /** Original primero, luego sus alternativas; de cada una, la versión más nueva primero. */
 const familyRows = (options, opts) => options.flatMap((q) => versionsOf(q.rootId)).map((q) => quoteRow(q, opts)).join('');
 
-/** Un bloque por cliente: arriba solo el nombre, abajo cada versión y sus alternativas. */
+/** Un bloque plegable por cliente; todas sus versiones y alternativas al abrirlo. */
 export function quoteClientsHtml(product, { status = '', query = '' } = {}) {
   const text = normal(query).trim();
   const groups = quoteGroupsOf(quoteState.quotes.filter((q) => productOfQuote(q) === product), { status })
@@ -72,7 +86,16 @@ export function quoteClientsHtml(product, { status = '', query = '' } = {}) {
     if (!clients.has(key)) clients.set(key, { name, groups: [] });
     clients.get(key).groups.push(g);
   }
-  return [...clients.values()].map((c) => `<li class="qz-client"><h3>${e(c.name)}</h3><ul>${c.groups.map((g) => familyRows(g.options)).join('')}</ul></li>`).join('');
+  return [...clients.entries()].map(([key, c]) => {
+    const companyKey = product + ':' + key;
+    const options = c.groups.flatMap((g) => g.options);
+    const rows = options.reduce((n, q) => n + versionsOf(q.rootId).length, 0);
+    const count = options.length + (options.length === 1 ? ' cotización' : ' cotizaciones');
+    const detail = rows > options.length ? ' · ' + rows + ' versiones' : '';
+    return `<li class="qz-client"><details class="qz-company" data-quote-company="${e(companyKey)}"${openedQuoteCompanies.has(companyKey) ? ' open' : ''}>
+      <summary><span class="qz-company-name">${e(c.name)}</span><small>${e(count + detail)}</small></summary>
+      <ul>${c.groups.map((g) => familyRows(g.options)).join('')}</ul></details></li>`;
+  }).join('');
 }
 
 /** Cotizaciones de una empresa, para su ficha. */
@@ -83,6 +106,7 @@ export function renderQuotesSection(leadId) {
 }
 
 export function renderQuotes(ui) {
+  trackQuoteCompanies();
   const product = PRODUCTS[ui.quoteProduct] ? ui.quoteProduct : 'ots';
   const p = PRODUCTS[product];
   const lists = ui.quotesView === 'lists';
@@ -98,7 +122,7 @@ export function renderQuotes(ui) {
             .filter(([id]) => id !== 'rechazada' || status === id || quoteState.quotes.some((q) => q.isCurrent && q.status === 'rechazada' && productOfQuote(q) === product))
             .map(([id, text]) => `<button type="button" data-action="quote-filter" data-id="${id}" aria-pressed="${status === id}">${text}</button>`).join('')}</div></div>
         ${rows ? `<ul class="qz-list">${rows}</ul>` : `<p class="qz-none">${filtered ? 'Ninguna cotización coincide. Prueba con otra empresa o estado.' : `Aún no hay cotizaciones ${e(p.name)}.`}</p>`}`;
-  return `<div class="qz">
+  return `<div class="qz" data-quote-product="${e(product)}">
     <div class="qz-products" role="tablist" aria-label="Producto">${PRODUCT_IDS.map((id) => `<button type="button" role="tab" data-action="quote-product" data-id="${id}" aria-selected="${id === product}">
       <b>${e(PRODUCTS[id].name)}<i>${count(id)}</i></b><span>${e(PRODUCTS[id].hint)}</span></button>`).join('')}</div>
     <section class="qz-box">

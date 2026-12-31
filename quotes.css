@@ -35,8 +35,17 @@
 .qz-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .qz-chips button { min-height: 44px; border: 1px solid var(--qz-line); background: var(--panel); color: var(--text); border-radius: 9px; padding: 8px 13px; font-size: 14px; cursor: pointer; }
 .qz-chips [aria-pressed="true"] { background: var(--qz-soft); border-color: var(--blue); font-weight: 600; }
-.qz-client { border-top: 1px solid var(--qz-line); padding-bottom: 7px; }
-.qz-client h3 { padding: 15px 18px 3px; font-size: 17px; font-weight: 600; }
+.qz-client { border-top: 1px solid var(--qz-line); }
+.qz-company > summary { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 12px 18px; color: var(--text); cursor: pointer; list-style: none; }
+.qz-company > summary::-webkit-details-marker { display: none; }
+.qz-company > summary::after { content: ""; width: 8px; height: 8px; flex: 0 0 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); margin: 0 3px 0 2px; }
+.qz-company[open] > summary::after { transform: rotate(45deg); }
+.qz-company > summary:hover, .qz-company[open] > summary { background: var(--qz-soft); }
+.qz-company > summary:focus-visible { outline-offset: -3px; }
+.qz-company-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 600; }
+.qz-company > summary > small { text-align: right; }
+.qz-company[open] > ul { padding: 4px 0 7px; }
+.qz-company > ul > li + li { border-top: 1px solid var(--qz-line); }
 .qz-row { width: 100%; display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; align-items: center; text-align: left; border: 0; background: none; color: var(--text); padding: 8px 18px; min-height: 52px; font-size: 15px; cursor: pointer; }
 .qz-row:hover { background: var(--qz-soft); }
 .qz .qz-row:focus-visible { outline-offset: -3px; }
@@ -309,3 +318,27 @@
 .quote-doc .d-con{color:#fff}
 
 .d-sec>.d-p+.d-p{margin-top:8px}
+
+/* Identidad NEOFF: violeta, verde y fondo claro; logotipos TaskFlow sin alterar.
+   Solo las cotizaciones NEOFF y su pestaña toman esta paleta. */
+.qz[data-quote-product="neoff"] { --qz-soft: color-mix(in srgb, #6c48dc 10%, var(--panel)); }
+.qz-products [data-id="neoff"][aria-selected="true"] { background:#1c1c3a; border-color:#1c1c3a; border-bottom-color:#70b356; }
+.qz[data-quote-product="neoff"] :is(.qz-subs [aria-selected="true"], .qz-chips [aria-pressed="true"]) { border-color:#6c48dc; }
+.qz[data-quote-product="neoff"] .qz-company[open] > summary { box-shadow: inset 3px 0 #70b356; }
+.quote-doc.d-neoff { --neoff-ink:#1c1c3a; --neoff-purple:#6c48dc; --neoff-green:#70b356; --neoff-pale:#eeecf9; --neoff-line:#e3dfed; color:#33334b; }
+.d-neoff .hoja { color:#33334b; }
+.d-neoff :is(.d-tapa,.d-cierre,.d-fin,.d-cuota p:first-child) { background:var(--neoff-ink); }
+.d-neoff .d-tapa { border-bottom:4px solid var(--neoff-green); }
+.d-neoff :is(.d-marca p,.d-tit,.d-cierre p) { color:#e2dafb; }
+.d-neoff .d-datos { background:var(--neoff-pale); color:var(--neoff-ink); }
+.d-neoff .d-datos dt { color:#565276; }
+.d-neoff :is(h2,main b) { color:var(--neoff-ink); }
+.d-neoff :is(h2 i,h3,.d-pasos li span,.d-res .d-fuerte b) { color:var(--neoff-purple); }
+.d-neoff .d-ok li::before { border-color:#428432; }
+.d-neoff .d-cab { border-bottom-color:var(--neoff-green); }
+.d-neoff th { background:var(--neoff-ink); }
+.d-neoff :is(td,.d-res,.d-etapas li) { border-bottom-color:var(--neoff-line); }
+.d-neoff :is(.d-gr td,.d-obj,.d-cuota p:not(:first-child)) { background:var(--neoff-pale); color:var(--neoff-ink); }
+.d-neoff .d-obj { border-left-color:var(--neoff-purple); }
+.d-neoff :is(.d-pasos li,.d-meses li,.d-fotos figure,.d-sup tr:nth-child(odd) td) { background:#f0f5ee; }
+.d-neoff :is(.d-cierre p b,.d-cierre .d-con,.d-cierre .d-adios,.d-fin b,.d-cuota p:first-child b) { color:#fff; }

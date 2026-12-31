@@ -187,9 +187,7 @@ export function defenderGroupTable(group, model, tiers = []) {
 
 /* ---------- Piezas de marca ---------- */
 
-const logo = (doc, tone) => (doc.product === 'neoff'
-  ? `<span class="d-placa"><img src="${ASSETS}logo_neoff.png" alt="NEOFF"></span>`
-  : `<img src="${ASSETS}logo_${tone}.png" alt="TaskFlow by 4R Labs">`);
+const logo = (_doc, tone) => `<img src="${ASSETS}logo_${tone}.png" alt="TaskFlow by 4R Labs">`;
 
 function cover(doc, title, amount) {
   const client = doc.client || {};
@@ -385,7 +383,7 @@ function neoffDoc(doc) {
 /** Documento sin paginar. Se ve completo aunque el navegador no alcance a medir las hojas. */
 export function quoteDocHtml(doc) {
   const parts = doc.product === 'neoff' ? neoffDoc(doc) : isDefenderDoc(doc) ? defenderDoc(doc) : servicesDoc(doc);
-  return `<div class="quote-doc" data-number="${e(doc.number || '')}">${parts.filter(Boolean).join('\n')}</div>`;
+  return `<div class="quote-doc${doc.product === 'neoff' ? ' d-neoff' : ''}" data-number="${e(doc.number || '')}">${parts.filter(Boolean).join('\n')}</div>`;
 }
 
 /* ---------- Paginación ---------- */
@@ -414,7 +412,7 @@ export function paginateQuoteDoc(root) {
     h.append(sec?.dataset.title || '');
     if (continued) { const s = make('small'); s.textContent = 'continuación'; h.append(' ', s); }
     const logoBox = make('div', 'd-cab-logo');
-    logoBox.innerHTML = blocks[0]?.querySelector('.d-placa') ? `<img src="${ASSETS}logo_neoff.png" alt="NEOFF">` : `<img src="${ASSETS}logo_azul.png" alt="TaskFlow by 4R Labs">`;
+    logoBox.innerHTML = `<img src="${ASSETS}logo_azul.png" alt="TaskFlow by 4R Labs">`;
     cab.append(h, logoBox);
     return cab;
   };
