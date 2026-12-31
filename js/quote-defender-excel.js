@@ -52,15 +52,32 @@ export function defenderWorkbook(doc, XLSX) {
   }
   const net = m.groups.reduce((n, g) => n + g.total, 0);
   const sum = (col) => subtotals.map((r) => `${col}${r}`).join('+');
-  rows.push([text('Resumen, valores netos'), text(m.unit), ...(m.ufValue ? [text('CLP')] : [])]);
-  const line = (name, f, v) => { const r = rows.length + 1; rows.push([text(name), calc(f, v), ...(m.ufValue ? [calc(`B${r}*${UF}`, v * m.ufValue, '#,##0')] : [])]); return r; };
-  if (!m.single) line('Cuota mensual', sum('E'), net / m.months);
-  // Si la cotización tiene un descuento, se muestra como diferencia con el neto guardado.
+  const decimals = m.unit === 'CLP' ? 0 : 2;
+  const header = (title) => rows.push([text(title), text(m.unit), ...(m.ufValue ? [text('CLP referencial')] : [])]);
+  const line = (name, f, v) => { const r = rows.length + 1; rows.push([text(name), calc(f, v), ...(m.ufValue ? [calc(`ROUND(B${r}*${UF},0)`, Math.round(v * m.ufValue), '#,##0')] : [])]); return r; };
+  const round = (f) => `ROUND(${f},${decimals})`;
+  if (!m.single) {
+    header('Cuota mensual');
+    const monthlyBefore = m.groups.reduce((n, g) => n + g.monthly, 0);
+    const monthlyAdjustment = m.monthly - monthlyBefore;
+    const monthlyNet = line('Valor neto', sum('E') + (Math.abs(monthlyAdjustment) > 0.000001 ? `+(${monthlyAdjustment})` : ''), m.monthly);
+    const monthlyTax = line('IVA 19%', m.unit === 'CLP' ? round(`B${monthlyNet}*${IVA}`) : `B${monthlyNet}*${IVA}`, m.monthlyIva);
+    line('Total con IVA', `B${monthlyNet}+B${monthlyTax}`, m.monthlyVat);
+    rows.push([]);
+  }
+  header('Total del contrato de ' + m.months + ' meses');
   const off = m.net - net;
-  const base = line(m.single && !m.hidden ? 'Pago único del contrato' : `Total del contrato, ${m.months} meses`, sum('D'), net);
-  let final = base;
-  if (Math.abs(off) > 0.01) { const r = line('Descuento', String(off), off); final = line('Total con descuento', `B${base}+B${r}`, m.net); }
-  line('Total del contrato con IVA', `B${final}*(1+${IVA})`, m.net * 1.19);
+  let final;
+  if (Math.abs(off) > 0.01) {
+    const base = line('Valor antes de descuento', round(sum('D')), net);
+    const discount = line('Ajuste comercial', String(off), off);
+    final = line('Valor neto', round(`B${base}+B${discount}`), m.net);
+  } else {
+    final = line('Valor neto', round(sum('D')), m.net);
+  }
+  const contractTax = line('IVA 19%', round(`B${final}*${IVA}`), m.iva);
+  line('Total con IVA', round(`B${final}+B${contractTax}`), m.total);
+  if (m.reference) rows.push([], [text(m.reference)]);
   rows.push([], [text('Condiciones comerciales')], ...m.conditions.map((x) => [text(x)]));
 
   const book = XLSX.utils.book_new();
