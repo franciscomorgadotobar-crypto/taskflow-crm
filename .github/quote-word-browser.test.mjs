@@ -49,6 +49,12 @@ try {
   const defXml = await (await JSZip.loadAsync(word.bytes)).file('word/document.xml').async('string');
   for (const label of ['Municipalidad Ficticia', 'UF 153,60', 'UF 1.843,20', '186,00', '45 días desde la orden de compra', 'ventas@ejemplo.cl']) assert.ok(defXml.includes(label), 'Falta en el Word Defender: ' + label);
   assert.ok(!defXml.includes('7. Contacto'));
+  // El levantamiento NEOFF exporta el mismo desglose económico que el PDF.
+  const demo = await get(() => page.evaluate(async () => { const { scenarios } = await import('/.github/quote-fixtures.mjs'); await (await import('./js/quote-word-export.js')).downloadQuoteWord(scenarios.neoffDemo); }));
+  const demoXml = await (await JSZip.loadAsync(demo.bytes)).file('word/document.xml').async('string');
+  for (const label of ['Levantamiento y evaluación técnica','Sensor ultrasónico de nivel','Panel solar 30 W','Batería para sistema solar','Subtotal neto','Por definir','Resumen de valores'])
+    assert.ok(demoXml.includes(label), 'Falta en el Word NEOFF: '+label);
+  assert.ok(!/DETALLE_TECNICO_NO_CONFIRMADO|987[.]?654/.test(demoXml), 'El Word NEOFF contiene información interna');
   await page.addScriptTag({ url: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js' });
   const excel = await get(() => page.evaluate(async () => { const { scenarios } = await import('/.github/quote-fixtures.mjs'); await (await import('./js/quote-defender-excel.js')).downloadDefenderXlsx(scenarios.defender, window.XLSX); }));
   assert.match(excel.name, /^P9010 Taskflow Defender - Municipalidad Ficticia · Seguridad Municipal\.xlsx$/);

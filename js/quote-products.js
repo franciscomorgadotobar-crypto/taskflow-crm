@@ -166,6 +166,14 @@ export const neoffGroup = (item = {}) => {
     : /^NEOFF_SW_/.test(code) ? 'Licencia y monitoreo' : item.category || 'Otros servicios';
 };
 
+// Un medidor completo ya incorpora estas piezas: escoger kit o desglose, nunca ambos.
+export const NEOFF_TANK_KIT = 'NEOFF_HW_TANK_ULTRASONIC';
+export const NEOFF_TANK_COMPONENTS = new Set([
+  'NEOFF_HW_SENSOR_ULTRASONIC','NEOFF_HW_NODE_GPS','NEOFF_HW_SOLAR_REG','NEOFF_HW_SOLAR_PANEL_30W',
+  'NEOFF_HW_SIGNAL_CONVERTERS','NEOFF_HW_CABLING_ENCLOSURE','NEOFF_HW_BATTERY'
+]);
+export const neoffTankConflict = codes => codes.includes(NEOFF_TANK_KIT) && codes.some(c=>NEOFF_TANK_COMPONENTS.has(c));
+
 /* ---------- Montos ---------- */
 
 /** Monto principal de una cotización, con los totales que calculó el servidor. */

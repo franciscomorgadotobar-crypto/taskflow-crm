@@ -11,7 +11,7 @@ import {
 } from './quotes.js';
 import {
   DEFENDER_GROUPS, OTS_BASE_OF, INVENTORY_PLANS, PRODUCTS, PRODUCT_IDS, defenderBasePrice, defenderConfigOf, defenderLineBase,
-  defenderQuantity, defenderTotals, isDefenderCode, newDefenderConfig, productOfList, resizeDefender, setSimpleDiscount, isSimpleDiscount, sortOtsCodes, neoffType
+  defenderQuantity, defenderTotals, isDefenderCode, newDefenderConfig, productOfList, resizeDefender, setSimpleDiscount, isSimpleDiscount, sortOtsCodes, neoffType, neoffTankConflict
 } from './quote-products.js';
 import {
   askQuote, defenderCells, defenderDetailHtml, defenderScopeHtml, lineByCode, quoteCatalogServiceInfoHtml,
@@ -292,6 +292,7 @@ function drawNumbers() {
 function missing() {
   if (!b.leadId && !$('quoteClientCompany').value.trim()) return isDefender() ? 'Escribe el nombre de la institución.' : 'Escribe el nombre de la empresa.';
   if (!b.items.length) return 'Agrega al menos un servicio.';
+  if (b.product === 'neoff' && neoffTankConflict(b.items.map(it=>listItem(it)?.code))) return 'El medidor completo ya contiene sus componentes. Cotiza el kit o el desglose, no ambos.';
   if (needs().uf && !(b.ufValue >= 1000)) return 'Falta el valor de la UF en pesos, en Condiciones.';
   if (needs().usd && !(b.usdValue > 0)) return 'Falta el dólar observado, en Más opciones.';
   return '';
@@ -346,6 +347,7 @@ function setService(code, quantity) {
   const line = lineByCode(b, code);
   if (line) return setLine(line, quantity);
   if (!quantity) return;
+  if (b.product === 'neoff' && neoffTankConflict([...b.items.map(it=>listItem(it)?.code),code])) return toast('El medidor completo ya incluye sus componentes. Elige el kit o el desglose.', 'error');
   const item = itemsOfPriceList(b.priceListId).find((x) => x.code === code && x.active);
   if (!item) return toast('Ese servicio no está activo en la lista de precios.', 'error');
   b.items.push({ ref: newRef(), priceListItemId: item.id, quantity, keepItemId: b.kept.get(item.id)?.itemId || '' });
@@ -382,6 +384,7 @@ function currentQuantity(kind, code) {
 function addService() {
   const item = getPriceListItem($('quoteAddService')?.value);
   if (!item) return toast('Elige un servicio de la lista.', 'error');
+  if (b.product === 'neoff' && neoffTankConflict([...b.items.map(it=>listItem(it)?.code),item.code])) return toast('El medidor completo ya incluye sus componentes. Elige el kit o el desglose.', 'error');
   b.items.push({ ref: newRef(), priceListItemId: item.id, quantity: 1, keepItemId: b.kept.get(item.id)?.itemId || '' });
   changed({ redraw: true });
 }

@@ -34,6 +34,23 @@ const foreign = [line('GE_BASE', 'Gestión Externa Plan Base', 'mensual', 1, 119
 export const absorbed = { ...base, number: 'P-202612-9004', product: 'ots', currency: 'USD', absorbIva: true, contractMonths: 2, lines: foreign, totals: totals(foreign, 2, { vat: 0 }) };
 export const neoff = { ...otsSmall, number: 'P-202612-9005', product: 'neoff', issuer: { commercialName: 'NEOFF' }, lines: [line('NEO_1', 'Servicio Neoff de prueba', 'mensual', 1, 3)], totals: totals([line('NEO_1', 'Servicio Neoff de prueba', 'mensual', 1, 3)], 12) };
 
+// Levantamiento con una evaluación y siete componentes de referencia, precio por definir.
+const demoLines = [
+  line('NEOFF_STUDY_SITE','Levantamiento y evaluación técnica','unico',1,0),
+  line('NEOFF_HW_SENSOR_ULTRASONIC','Sensor ultrasónico de nivel (referencia hasta 4 m)','unico',1,0),
+  line('NEOFF_HW_NODE_GPS','Unidad transmisora de datos GPS y nivel','unico',1,0),
+  line('NEOFF_HW_SOLAR_REG','Regulador de carga solar','unico',1,0),
+  line('NEOFF_HW_SOLAR_PANEL_30W','Panel solar 30 W','unico',1,0),
+  line('NEOFF_HW_SIGNAL_CONVERTERS','Conversores de señal','unico',1,0),
+  line('NEOFF_HW_CABLING_ENCLOSURE','Cableado, gabinete y accesorios','unico',1,0),
+  line('NEOFF_HW_BATTERY','Batería para sistema solar','unico',1,0)
+].map(x=>({...x,description:'DETALLE_TECNICO_NO_CONFIRMADO', costEstimateClp:987654}));
+export const neoffDemo = { ...base, number:'P-202612-9006', product:'neoff', currency:'CLP', contractMonths:1,
+  productConfig:{neoff:{type:'levantamiento',contractTermPending:true,scopeText:'Evaluar monitoreo de nivel de agua de un estanque.'}},
+  lines:demoLines,totals:totals(demoLines,1),notes:'Equipamiento de referencia. Selección final según condiciones del sitio.' };
+const demoPricedLines = demoLines.map(x=>({...x,unitPrice:10000,subtotal:10000,total:10000}));
+export const neoffDemoPriced = {...neoffDemo,lines:demoPricedLines,totals:totals(demoPricedLines,1)};
+
 /** Lista Defender con valores inventados: [código, nombre, valor base en UF]. */
 export const DEFENDER_PRICES = [['DEF_HW_TUNNEL', 'Túnel RFID Defender (huella, QR y computador)', 100], ['DEF_HW_CONTROL', 'Controlador RFID TaskFlow', 40], ['DEF_HW_INDOOR', 'Antena RFID interior', 6],
   ['DEF_HW_OUTDOOR', 'Antena RFID exterior IP67', 7], ['DEF_HW_ALARM', 'Kit alarma (sirena y baliza)', 3], ['DEF_HW_BIOMETRIC', 'Lector biométrico de enrolamiento', 4], ['DEF_HW_PORTABLE', 'Lector RFID portátil', 4],
@@ -55,7 +72,7 @@ export function defender({ users = 52, months = 12, billing = 'mensual', company
       return { ...x, id: x.code, priceListItemId: 'i-' + x.code, periodicity: single ? 'unico' : 'mensual', unitPrice, subtotal, discount: 0, total: subtotal, description: '' }; }),
     totals: { setup: money(single ? t.net : 0), monthly: money(single ? 0 : t.monthly), projection: Array.from({ length: months }, (_, i) => ({ month: i + 1, ...money(single ? (i ? 0 : t.net) : t.monthly) })), contract: money(t.net) } };
 }
-export const scenarios = { ots, otsSmall, otsStress, absorbed, neoff, defender: defender(), defenderUnico: defender({ users: 45, months: 24, billing: 'unico' }),
+export const scenarios = { ots, otsSmall, otsStress, absorbed, neoff, neoffDemo, neoffDemoPriced, defender: defender(), defenderUnico: defender({ users: 45, months: 24, billing: 'unico' }),
   defenderCorto: defender({ users: 45, months: 24, billing: 'unico', qty: { DEF_HW_INDOOR: 0, DEF_HW_OUTDOOR: 1, DEF_HW_PORTABLE: 0, DEF_HW_ALARM: 1, DEF_TAG_STD: 45 }, product: { delivery: '' } }),
   defenderSinPago: defender({ users: 45, months: 24, billing: 'unico', product: { payment: 'hide' } }), defenderSinPagoMensual: defender({ product: { payment: 'hide' } }),
   defenderAviso: defender({ users: 45, months: 24, billing: 'unico', product: { payment: 'hide', listNotice: true } }), defenderPesos: defender({ currency: 'CLP' }), defenderPesosUnico: defender({ users: 45, months: 24, billing: 'unico', currency: 'CLP', product: { payment: 'hide', listNotice: true } }), otsAviso: { ...otsSmall, productConfig: { listNotice: true } } };

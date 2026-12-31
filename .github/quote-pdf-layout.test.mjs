@@ -64,6 +64,14 @@ try {
     const { buildQuotePdf } = await import('./js/quote-pdf.js');
     const doc = scenarios[name];
     const { pages, problems } = window.inspectQuote(doc);
+    if (name === 'neoffDemo' || name === 'neoffDemoPriced') {
+      const { quoteDocHtml } = await import('./js/quote-document.js');
+      const sample = document.createElement('div');sample.innerHTML = quoteDocHtml(doc);
+      const rows = [...sample.querySelectorAll('.d-linea')];
+      if (rows.length !== doc.lines.length || doc.lines.some(x=>!rows.some(r=>r.textContent.includes(x.name)))) problems.push('Faltan ítems del levantamiento');
+      if (/DETALLE_TECNICO_NO_CONFIRMADO|987[.]?654/.test(sample.textContent)) problems.push('Se divulga información interna o técnica no confirmada');
+      if (!sample.textContent.includes('Resumen de valores') || !sample.textContent.includes(name==='neoffDemo'?'Por definir':'95.200')) problems.push('Resumen incorrecto');
+    }
     const { pdf, pages: count, drift } = await buildQuotePdf(doc);
     if (drift > 2) problems.push('la captura del PDF no conserva los estilos de la hoja: ' + drift + ' px de diferencia');
     if (count !== pages.length || pdf.getNumberOfPages() !== pages.length) problems.push('el PDF tiene ' + pdf.getNumberOfPages() + ' hojas y el documento ' + pages.length);
@@ -72,7 +80,7 @@ try {
   }, name);
 
   const failed = [];
-  const names = ['ots', 'otsSmall', 'otsStress', 'absorbed', 'neoff', 'defender', 'defenderUnico', 'defenderCorto', 'defenderSinPago', 'defenderSinPagoMensual', 'defenderAviso', 'otsAviso', 'defenderPesos', 'defenderPesosUnico'];
+  const names = ['ots', 'otsSmall', 'otsStress', 'absorbed', 'neoff', 'neoffDemo', 'neoffDemoPriced', 'defender', 'defenderUnico', 'defenderCorto', 'defenderSinPago', 'defenderSinPagoMensual', 'defenderAviso', 'otsAviso', 'defenderPesos', 'defenderPesosUnico'];
   for (const [name, width] of [...names.map((n) => [n, 1440]), ['ots', 390], ['defender', 390]]) {
     await page.setViewportSize({ width, height: 844 });
     const { data, ...result } = await run(name);

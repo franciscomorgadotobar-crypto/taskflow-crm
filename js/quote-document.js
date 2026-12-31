@@ -333,8 +333,10 @@ export function neoffDocModel(doc) {
   const pending = neoffPricePending(doc);
   const cur = doc.currency || 'CLP';
   const money = n => fmtCurrency(n, cur);
-  const lines = doc.lines || [];
-  const groups = [...new Set(lines.map(neoffGroup))].map(name => ({ name, lines:lines.filter(x=>neoffGroup(x)===name) }));
+  const lines = (doc.lines || []).filter(x => Number(x.quantity) > 0);
+  const order = ['Levantamiento y evaluación', 'Hardware y dispositivos', 'Instalación y puesta en marcha', 'Licencia y monitoreo'];
+  const groups = [...new Set(lines.map(neoffGroup))].sort((a,b)=>(order.indexOf(a)<0?99:order.indexOf(a))-(order.indexOf(b)<0?99:order.indexOf(b)))
+    .map(name => ({ name: demo && name === 'Hardware y dispositivos' ? 'Equipos y componentes de referencia' : name, lines: lines.filter(x=>neoffGroup(x)===name) }));
   const t = doc.totals || {};
   const termPending = demo || cfg.contractTermPending;
   const title = demo ? 'NEOFF · Levantamiento y demostración' : 'NEOFF · Propuesta de servicio IoT';
@@ -350,22 +352,56 @@ export function neoffDocModel(doc) {
   ];
   const notes = quoteNotes(doc.notes).notes;
   const amount = pending || (!demo && termPending) ? 'Por definir' : money(t.contract?.total);
-  return { demo,cfg,pending,cur,money,lines,groups,t,termPending,title,scope,conditions,notes,amount };
+  return { demo,cfg,pending,cur,money,lines,groups,t,termPending,title,scope,conditions,notes,amount,absorbIva:Boolean(doc.absorbIva) };
 }
+/** Matriz económica compartida por la vista previa, el PDF y Word.
+ * El levantamiento mantiene los nombres y cantidades, sin fichas técnicas.
+ * El costo interno nunca se usa como precio de venta.
+ */
+export function neoffGroupTable(group, m) {
+  const basis = m.absorbIva ? 'IVA incluido' : 'neto';
+  const period = x => x.periodicity === 'mensual' ? 'al mes' : 'pago único';
+  const priced = x => Number(x.unitPrice) > 0;
+  const rows = group.lines.map(x => ({
+    name: clientServiceName(x), description: m.demo ? '' : scopeText(x),
+    quantity: fmtNumber(x.quantity), unit: priced(x) ? m.money(x.unitPrice) : 'Por definir',
+    total: priced(x) ? m.money(x.total) : 'Por definir', period: period(x)
+  }));
+  const subtotals = [...new Set(group.lines.map(period))].map(p => {
+    const lines = group.lines.filter(x=>period(x)===p);
+    return { label: 'Subtotal ' + basis + (p === 'al mes' ? ' mensual' : ''),
+      amount: lines.every(priced) ? m.money(lines.reduce((n,x)=>n+Number(x.total||0),0)) : 'Por definir' };
+  });
+  return { head: ['Producto o servicio','Cant.', 'Valor unit. '+basis+' '+m.cur, 'Total '+basis+' '+m.cur], rows, subtotals };
+}
+
+export function neoffDemoTotals(m) {
+  const t = m.t.contract || {};
+  const value = n => m.pending ? 'Por definir' : m.money(n);
+  return [
+    ...(!m.absorbIva ? [['Valor neto',value(t.net)],['IVA 19%',value(t.iva)]] : []),
+    ['Total del levantamiento, IVA incluido',value(t.total)]
+  ];
+}
+
 function neoffDoc(doc) {
-  const m=neoffDocModel(doc), {demo,pending,cur,money,t}=m;
+  const m=neoffDocModel(doc), {demo,pending,money,t}=m;
   const heading = pending ? 'Valorización pendiente' : demo ? 'Valor del levantamiento' : m.termPending ? 'Plazo pendiente' : 'Valor total';
   const parts=[cover(doc,m.title,{label:heading,main:m.amount,detail:pending ? 'Documento preliminar · valores comerciales por definir.' : !demo && m.termPending ? 'El valor total se confirma al definir el plazo.' : demo ? 'IVA incluido. Alcance preliminar.' : 'IVA incluido.',hidePayment:demo || pending})];
   parts.push(section(demo ? 'Objetivo del levantamiento' : 'Alcance del servicio', '<p class="d-p">'+e(m.scope)+'</p>'));
-  if (demo) {
-    if (m.lines.length) parts.push(section('Propuesta de evaluación',
-      '<p class="d-p">Considera revisión de antecedentes, evaluación de factibilidad y, cuando corresponda, demostración con equipamiento de referencia. La configuración definitiva se establece en una propuesta posterior.</p>' +
-      (pending ? '<p class="d-nota">Precio por definir. No implica gratuidad.</p>' : '<p class="d-p">Valor del levantamiento, IVA incluido: <b>'+e(m.amount)+'</b></p>')));
-  } else {
-    for (const group of m.groups) {
-      const rows = group.lines.map(x=>'<tr class="d-linea"><td><b>'+e(clientServiceName(x))+'</b><small>'+e(scopeText(x))+'</small></td><td>'+fmtNumber(x.quantity)+'</td><td>'+e(Number(x.unitPrice)>0 ? money(x.unitPrice) : 'Por definir')+'</td><td>'+e(Number(x.unitPrice)>0 ? money(x.total) : 'Por definir')+'<small>'+e(x.periodicity==='mensual'?'al mes':'pago único')+'</small></td></tr>');
-      parts.push(section(group.name,tableHtml(['Producto o servicio','Cant.','Unitario neto '+cur,'Total neto '+cur],rows,{cls:'d-ots'})));
+  if (m.groups.length) {
+    for (const [index, group] of m.groups.entries()) {
+      const table = neoffGroupTable(group,m);
+      const rows = table.rows.map(x=>'<tr class="d-linea"><td><b>'+e(x.name)+'</b>'+(x.description ? '<small>'+e(x.description)+'</small>' : '')+'</td><td>'+e(x.quantity)+'</td><td>'+e(x.unit)+'</td><td>'+e(x.total)+(x.period==='al mes' ? '<small>al mes</small>' : '')+'</td></tr>');
+      const subtotal = table.subtotals.map(x=>'<tr class="d-gr"><td colspan="3">'+e(x.label)+'</td><td>'+e(x.amount)+'</td></tr>').join('');
+      const intro = demo && index === 0 ? '<p class="d-nota">Ítems considerados para la evaluación y demostración; equipos y cantidades referenciales, sujetos al levantamiento.</p>' : '';
+      parts.push(section(group.name,intro+tableHtml(table.head,rows,{cls:'d-def',foot:subtotal})));
     }
+  }
+  if (demo) {
+    const totals = neoffDemoTotals(m);
+    parts.push(section('Resumen de valores','<div class="d-tot">'+totals.map(([label,v],i)=>'<p'+(i===totals.length-1?' class="d-fin"':'')+'><span>'+e(label)+'</span><b>'+e(v)+'</b></p>').join('')+'</div>'+(pending?'<p class="d-nota">Los valores por definir no implican gratuidad.</p>':''),{keep:true}));
+  } else {
     if (pending) parts.push(section('Valorización','<p class="d-p">Uno o más conceptos están pendientes de precio. El total se determinará cuando se confirme la propuesta comercial.</p>'));
     else {
       let summary='';
