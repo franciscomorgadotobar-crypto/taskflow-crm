@@ -181,7 +181,31 @@ try {
       if (!(await page.locator('#viewRoot .qz').count())) problems.push(name + ': no se abrió el cotizador');
       await check(name, '#viewRoot'); await shot(name);
     }
-    for (const id of ['a2', 'd1']) { await act('view-quote', id); await check('ficha ' + id, '#quoteViewDialog'); await shot('ficha-' + id);
+    // Fixture NEOFF sin precios: también debe poder descargar su propuesta preliminar.
+    await page.evaluate(async () => {
+      const { neoffDemo } = await import('/.github/quote-fixtures.mjs');
+      const { state } = await import('./js/quotes.js');
+      state.priceLists = [...state.priceLists, {id:'l-neoff',name:'NEOFF de prueba',product:'neoff',currency:'CLP',status:'vigente',issuerProfile:{commercialName:'NEOFF'}}];
+      state.quotes = [...state.quotes, { ...neoffDemo, id:'n-demo',rootId:'n-demo',isCurrent:true,priceListId:'l-neoff',ownerId:'u1',sellerName:neoffDemo.owner,status:'borrador',items:neoffDemo.lines,discounts:[],alternativeOfRootId:'',updatedAt:'2026-12-30T12:00:00Z' }];
+    });
+    for (const id of ['a2', 'd1', 'n-demo']) { await act('view-quote', id); await check('ficha ' + id, '#quoteViewDialog'); await shot('ficha-' + id);
+      const menuResult = await page.evaluate(() => {
+        const view = document.getElementById('quoteViewBody');
+        const menu = view.querySelector('.qz-menu-download');
+        if (!menu) return { visible:false, options:[] };
+        menu.querySelector('summary').click();
+        const list = menu.querySelector('.qz-menu-list');
+        const r = list.getBoundingClientRect(), clip = view.getBoundingClientRect();
+        const options = [...list.querySelectorAll('button')].map(b => {
+          const k = b.getBoundingClientRect(), hit = document.elementFromPoint(k.left + Math.min(20, k.width / 2), k.top + k.height / 2);
+          return { action:b.dataset.action, visible:k.left>=clip.left-1 && k.right<=clip.right+1 && k.height>0 && (hit===b || b.contains(hit)) };
+        });
+        const visible = menu.open && r.width>0 && r.left>=Math.max(0,clip.left)-1 && r.right<=Math.min(innerWidth,clip.right)+1;
+        menu.open = false;
+        return {visible,options};
+      });
+      const required = id==='d1' ? ['quote-pdf','quote-word','quote-excel'] : ['quote-pdf','quote-word'];
+      if (!menuResult.visible || required.some(a=>!menuResult.options.some(o=>o.action===a && o.visible))) problems.push('Menú Descargar ' + id + ': ' + JSON.stringify(menuResult));
       const paged = await page.evaluate(() => ({ pages: document.querySelectorAll('#quoteViewBody .hoja').length, wide: document.getElementById('quoteViewBody').scrollWidth > document.getElementById('quoteViewBody').clientWidth + 2 }));
       if (!paged.pages || paged.wide) problems.push('hojas en ficha ' + id + ' ' + JSON.stringify(paged));
       await page.evaluate(() => document.getElementById('quoteViewDialog').close()); }

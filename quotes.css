@@ -85,7 +85,7 @@
 .qz-menu summary { list-style: none; display: flex; align-items: center; gap: 10px; cursor: pointer; border-radius: 9px; user-select: none; }
 .qz-menu summary::-webkit-details-marker { display: none; }
 .qz-menu summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid; border-bottom: 2px solid; transform: translateY(-2px) rotate(45deg); }
-.qz-menu-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 290px; max-width: calc(100vw - 40px); background: var(--panel); border: 1px solid var(--qz-line); border-radius: 10px; box-shadow: 0 10px 28px rgba(20, 32, 58, .22); padding: 6px; }
+.qz-menu-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; box-sizing: border-box; width: min(290px, calc(100vw - 40px)); min-width: 0; background: var(--panel); border: 1px solid var(--qz-line); border-radius: 10px; box-shadow: 0 10px 28px rgba(20, 32, 58, .22); padding: 6px; }
 .qz-menu-list button { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); min-height: 44px; padding: 8px 12px; border-radius: 7px; font-size: 14.5px; font-weight: 500; cursor: pointer; }
 .qz-menu-list button:hover { background: var(--qz-soft); }
 .qz-menu-list small { display: block; }
@@ -98,7 +98,18 @@
 .qz-dialog .modal-head > div { min-width: 0; }
 .qz-dialog .modal-head h2 { overflow-wrap: anywhere; }
 .qz-view { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 18px 22px 28px; }
-.qz-view-actions { margin-bottom: 18px; }
+.qz-view-actions { position: relative; z-index: 5; margin-bottom: 18px; }
+/* In the quote dialog the actions start at the left. Right anchoring used to
+   hide the left edge (including PDF/Word) behind the scrolling modal. */
+.qz-view-actions .qz-menu-list { left: 0; right: auto; }
+.qz-menu-download .qz-menu-list { width: min(184px, calc(100vw - 40px)); }
+.qz-view-actions .qz-menu-list button { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 850px) {
+  /* The toolbar becomes the containing block so menus cannot overflow
+     either edge when actions wrap to a second row. */
+  .qz-view-actions .qz-menu { position: static; }
+  .qz-view-actions .qz-menu-list { left: 0; right: auto; max-width: 100%; }
+}
 .qz-view .qz-note { margin-bottom: 16px; }
 .qz-two { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 22px; align-items: start; }
 .qz-side { border: 1px solid var(--qz-line); border-radius: 12px; padding: 18px; }
@@ -239,7 +250,6 @@
   .qz-actions:not(.qz-view-actions) .qz-menu-list { left: 0; right: auto; }
   .qz-view-actions > button, .qz-view-actions .qz-menu { flex: 1 1 40%; }
   .qz-view-actions .qz-menu summary { justify-content: center; }
-  .qz-view-actions .qz-menu:nth-of-type(1) .qz-menu-list { left: 0; right: auto; }
   .qz-grid, .qz-grid-3, .qz-grid-4 { grid-template-columns: minmax(0, 1fr); }
   .qz-plans > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .qz-card { padding: 16px; }

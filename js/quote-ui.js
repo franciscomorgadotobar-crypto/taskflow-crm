@@ -178,7 +178,7 @@ function priceListHtml(ui, product, lists) {
       : '<p class="qz-none">Esta lista no tiene servicios.</p>'}</div>`;
 }
 
-const menu = (title, options, id) => `<details class="qz-menu"><summary class="ghost-btn">${e(title)}</summary><div class="qz-menu-list">${options.map(([action, text, hint = '', cls = '']) =>
+const menu = (title, options, id, kind = '') => `<details class="qz-menu${kind ? ' qz-menu-' + e(kind) : ''}"${kind ? ' name="quote-view-actions"' : ''}><summary class="ghost-btn">${e(title)}</summary><div class="qz-menu-list">${options.map(([action, text, hint = '', cls = '']) =>
   `<button type="button" class="${cls}" data-action="${action}" data-id="${e(id)}">${e(text)}${hint ? `<small>${e(hint)}</small>` : ''}</button>`).join('')}</div></details>`;
 
 /* ---------- Cotización abierta ---------- */
@@ -223,8 +223,8 @@ export function quoteViewHtml(q, documentHtml) {
   return `<div class="qz-actions qz-view-actions">
       ${q.isCurrent ? `${mine ? btn('edit-quote', 'Editar', { id: q.id, cls: 'primary-btn' }) : ''}${isReadOnly() || pending ? '' : btn('send-quote', 'Preparar correo', { id: q.id })}`
         : btn('view-quote', 'Ver la versión vigente', { id: current.id, cls: 'primary-btn' })}
-      ${menu('Descargar', [['quote-pdf', 'PDF'], ['quote-word', 'Word'], ...(defender ? [['quote-excel', 'Excel', 'Con sus parámetros y fórmulas']] : [])], q.id)}
-      ${menu('Más', more, q.id)}</div>
+      ${menu('Descargar', [['quote-pdf', 'PDF'], ['quote-word', 'Word'], ...(defender ? [['quote-excel', 'Excel', 'Con sus parámetros y fórmulas']] : [])], q.id, 'download')}
+      ${menu('Más', more, q.id, 'more')}</div>
     ${pending ? '<p class="qz-note">Propuesta preliminar. Completa la valorización y el plazo aplicable antes de marcarla como enviada.</p>' : ''}
     ${q.isCurrent ? '' : `<p class="qz-note">Estás viendo la versión ${q.version}. Es historial y no se edita. La vigente es la ${current.version}.</p>`}
     <div class="qz-two"><aside class="qz-side">
