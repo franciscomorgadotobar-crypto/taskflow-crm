@@ -1,4 +1,4 @@
-import { LIST_NOTICE, defenderDocModel, defenderGroupTable, hasListNotice, isDefenderDoc, monthlyRanges, neoffDocModel, neoffGroupTable, neoffDemoTotals } from './quote-document.js';
+import { LIST_NOTICE, defenderDocModel, defenderGroupTable, defenderSummaryTables, hasListNotice, isDefenderDoc, monthlyRanges, neoffDocModel, neoffGroupTable, neoffDemoTotals } from './quote-document.js';
 import { clientServiceName, clientServiceScope, clientServiceModule, catalogServiceName } from './quote-client-copy.js';
 import { readOptionalQuoteData } from './quote-optionals.js';
 import { QUOTE_IMPLEMENTATION_STEPS } from './quote-implementation.js';
@@ -275,8 +275,6 @@ export async function createQuoteWordBlob(rawDoc, lib) {
         ...(t.subtotal ? [new TableRow({ cantSplit: true, children: t.subtotal.map((x, i) => cell(x, { strong: true, right: i > 0, fill: SKY })) })] : [])]
     });
     const bullets = (xs) => xs.map((x) => p('• ' + (Array.isArray(x) ? x[0] + ': ' + x[1] : x)));
-    const uf = d.money;
-    const clp = (n) => d.ufValue > 0 ? fmtAmount(Math.round(n * d.ufValue), 'CLP') : '';
     const wide = (n) => n === 5 ? [4000, 1300, 1600, 1600, 1700] : [4600, 1700, 1700, 2100].slice(0, n);
     put(p(d.title));
     put(heading('1. Quiénes somos'), ...d.about.map((x) => p(x)));
@@ -288,13 +286,17 @@ export async function createQuoteWordBlob(rawDoc, lib) {
       const t = defenderGroupTable(g, d, rawDoc.softwareTiers);
       put(subheading(g.letter + '. ' + g.name), grid(t, wide(t.head.length)));
     }
-    put(subheading(d.single ? 'Resumen del contrato' : 'Resumen de la cuota mensual'));
-    const money = d.ufValue > 0;
-    const row = (name, n) => [name, uf(n), ...(money ? [clp(n)] : [])];
-    put(grid({ head: ['Valores netos', d.single ? d.unit : d.unit + ' al mes', ...(money ? [d.single ? 'CLP' : 'CLP al mes'] : [])],
-      rows: d.groups.map((g) => row(g.letter + '. ' + g.name, d.single ? g.total : g.monthly)),
-      subtotal: row(d.hidden ? 'Total del contrato' : d.single ? 'Pago único del contrato' : 'Cuota mensual', d.single ? d.net : d.monthly) }, [5000, 2300, 2900]));
-    put(p(d.single ? 'Con IVA: ' + uf(d.total) + '.' : 'Total del contrato de ' + d.months + ' meses, valor neto: ' + uf(d.net) + (money ? ' (' + clp(d.net) + ')' : '') + '. Con IVA: ' + uf(d.monthlyVat) + ' al mes y ' + uf(d.total) + ' por el contrato.'));
+    if (!d.single) {
+      put(subheading('Detalle de la cuota mensual'));
+      const money = d.ufValue > 0;
+      const row = (name, n) => [name, d.money(n), ...(money ? [d.clp(n)] : [])];
+      put(grid({ head: ['Concepto', d.unit + ' al mes', ...(money ? ['CLP referencial al mes'] : [])],
+        rows: d.groups.map((g) => row(g.letter + '. ' + g.name, g.monthly)) }, money ? [5000, 2300, 2900] : [6800, 3400]));
+    }
+    for (const t of defenderSummaryTables(d)) {
+      put(subheading(t.title), grid(t, d.ufValue ? [5000, 2300, 2900] : [6800, 3400]));
+    }
+    if (d.reference) put(p(d.reference));
     if (model.optional.length) put(heading('Complementos opcionales'), ...bullets(model.optional.map((x) => [x.name, x.quantity + ' × ' + x.unit])));
     put(heading('6. Condiciones comerciales'), ...bullets(d.conditions));
     put(p('Quedamos a disposición para resolver dudas, ajustar los supuestos o coordinar una demostración de TaskFlow Defender.'));

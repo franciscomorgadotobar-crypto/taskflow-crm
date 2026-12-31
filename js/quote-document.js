@@ -110,7 +110,8 @@ export function defenderDocModel(doc) {
     ? ': 1 chaleco antibalas, 1 casco, 1 bastón, 1 par de esposas, 1 radio y 1 cámara corporal por funcionario' : '';
   const hardware = capital(joined(known.filter((x) => HARDWARE_WORDS[x.code] && x.quantity).map((x) => `${fmtNumber(x.quantity)} ${HARDWARE_WORDS[x.code][x.quantity > 1 ? 1 : 0]}`)));
   const tunnels = c.qty.DEF_HW_TUNNEL || 0;
-  const ufValue = Number(doc.ufValue || 0);
+  const savedRate = Number(doc.ufValue || 0);
+  const ufValue = Number.isFinite(savedRate) && savedRate > 0 ? savedRate : 0;
   const rate = ufValue ? ` Se calcularon con la UF${doc.ufDate ? ` del ${fmtDate(doc.ufDate)}` : ''} (${fmtCurrency2(ufValue)}).` : '';
   const servers = municipal ? 'municipales' : 'del cliente';
   const assumptions = [
@@ -146,7 +147,9 @@ export function defenderDocModel(doc) {
   ];
 
   return { config: c, hidden, single, months, groups, municipal, person, saas, tagged, target, steps, benefits, assumptions, conditions, unit, num, money, ufValue: pesos ? 0 : ufValue,
-    net, monthly: single ? 0 : Number(t.monthly?.net || 0), monthlyVat: Number(t.monthly?.total || 0),
+    reference: pesos ? '' : ufValue ? `Equivalencia en pesos (CLP) referencial según UF${doc.ufDate ? ` del ${fmtDate(doc.ufDate)}` : ''}: ${fmtCurrency2(ufValue)}. Facturación al valor de la UF del día de emisión.` : 'Equivalencia en pesos no disponible: falta el valor UF de referencia.',
+    clp: (n) => !pesos && ufValue ? fmtCurrency(Math.round(n * ufValue), 'CLP') : '',
+    net, monthly: single ? 0 : Number(t.monthly?.net || 0), monthlyIva: Number(t.monthly?.iva || 0), monthlyVat: Number(t.monthly?.total || 0),
     iva: Number(t.contract?.iva || 0), total: Number(t.contract?.total || 0),
     intro: hidden ? `Valores netos en ${pesos ? 'pesos' : 'UF'} por todo el contrato, más IVA.` : single ? `El servicio se paga en un pago único por todo el contrato. Valores netos en ${pesos ? 'pesos' : 'UF'}, más IVA.`
       : `El servicio se paga en ${months} cuotas mensuales iguales, sin pago inicial. El hardware, las etiquetas y la implementación se reparten en las cuotas del contrato; el software se cobra por usuario activo al mes.`,
@@ -158,6 +161,20 @@ export function defenderDocModel(doc) {
 }
 function fmtCurrency2(value) {
   return '$' + Number(value).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** Resúmenes económicos de los importes guardados: UF contractual y CLP solo referencial. */
+export function defenderSummaryTables(m) {
+  const head = ['Concepto', m.unit, ...(m.ufValue ? ['CLP referencial'] : [])];
+  const row = (label, value) => [label, m.money(value), ...(m.ufValue ? [m.clp(value)] : [])];
+  const summary = (title, net, iva, total) => ({
+    title, head, rows: [row('Valor neto', net), row('IVA 19%', iva)],
+    subtotal: row('Total con IVA', total)
+  });
+  return [
+    ...(!m.single ? [summary('Cuota mensual', m.monthly, m.monthlyIva, m.monthlyVat)] : []),
+    summary('Total del contrato de ' + m.months + ' meses', m.net, m.iva, m.total)
+  ];
 }
 
 /** Tabla de un grupo Defender: encabezados, filas y subtotal, listos para PDF, Word y Excel. */
@@ -233,12 +250,12 @@ function defenderDoc(doc) {
     return `<div class="d-g"><h3>${g.letter}. ${e(g.name)}</h3>${tableHtml(t.head, t.rows.map(cells), { cls: 'd-def',
       foot: `<tr class="d-gr"><td colspan="${span}">${e(t.subtotal[0])}</td>${t.subtotal.slice(span).map((x) => `<td>${x}</td>`).join('')}</tr>` })}</div>`;
   };
-  const summary = m.single ? contractTotals(doc) : `<div class="d-g"><h3>Resumen de la cuota mensual</h3>
-    ${tableHtml(['Concepto', `Total ${m.unit}`, `Cuota mensual ${m.unit}`, ...(money ? ['Cuota mensual CLP'] : [])],
-      m.groups.map((g) => cells([`${g.letter}. ${g.name}`, g.key === 'SW' ? 'Mensual' : m.num(g.total), m.num(g.monthly), ...(money ? [clp(g.monthly)] : [])])), { cls: 'd-def d-sum' })}
-    <div class="d-cuota"><p><span>Cuota mensual, valor neto</span><b>${m.money(m.monthly)}</b>${money ? `<em>${clp(m.monthly)}</em>` : ''}</p>
-      <p><span>Total del contrato de ${m.months} meses, valor neto</span><b>${m.money(m.net)}</b>${money ? `<em>${clp(m.net)}</em>` : ''}</p></div>
-    <p class="d-nota d-iva">Con IVA: ${m.money(m.monthlyVat)} al mes y ${m.money(m.total)} por el contrato.</p></div>`;
+  const monthlyDetail = m.single ? '' : `<div class="d-g"><h3>Detalle de la cuota mensual</h3>
+    ${tableHtml(['Concepto', `Total ${m.unit}`, `Cuota mensual ${m.unit}`, ...(money ? ['Cuota mensual CLP referencial'] : [])],
+      m.groups.map((g) => cells([`${g.letter}. ${g.name}`, g.key === 'SW' ? 'Mensual' : m.num(g.total), m.num(g.monthly), ...(money ? [clp(g.monthly)] : [])])), { cls: 'd-def d-sum' })}</div>`;
+  const summary = monthlyDetail + defenderSummaryTables(m).map((t, i, all) => `<div class="d-g d-def-summary"><h3>${e(t.title)}</h3>
+    ${tableHtml(t.head, t.rows.map(cells), { cls: 'd-def d-sum', foot: `<tr class="d-gr">${t.subtotal.map((x) => `<td>${e(x)}</td>`).join('')}</tr>` })}
+    ${i === all.length - 1 && m.reference ? `<p class="d-nota d-iva">${e(m.reference)}</p>` : ''}</div>`).join('');
   const photos = m.config.qty.DEF_HW_TUNNEL > 0 ? `<div class="d-fotos">
     <figure><div class="d-foto" style="background-image:url('${ASSETS}tunel.jpg')" role="img" aria-label="Túnel RFID Defender con casco y chaleco"></div><figcaption><b>Túnel RFID Defender</b>Lee todo el equipamiento en menos de un segundo.</figcaption></figure>
     <figure><div class="d-foto" style="background-image:url('${ASSETS}panel.jpg')" role="img" aria-label="Panel de la plataforma"></div><figcaption><b>Dashboard de la plataforma</b>Equipamiento asignado, devoluciones y alertas en tiempo real.</figcaption></figure></div>` : '';
@@ -246,7 +263,7 @@ function defenderDoc(doc) {
   return [
     cover(doc, m.title, {
       label: m.single ? 'Valor neto del contrato' : 'Cuota mensual, valor neto', main: `${m.money(m.single ? m.net : m.monthly)}`,
-      hidePayment: m.hidden, detail: m.single ? `${m.hidden ? 'Más IVA' : 'Pago único, más IVA'}. Contrato de ${m.months} meses. Con IVA, ${m.money(m.total)}.` : `Al mes, más IVA. Contrato ${m.money(m.net)} neto, ${m.months} meses. Con IVA, ${m.money(m.monthlyVat)} al mes.`,
+      hidePayment: m.hidden, detail: (money ? `${clp(m.single ? m.net : m.monthly)} CLP referencial. ` : '') + (m.single ? `${m.hidden ? 'Más IVA' : 'Pago único, más IVA'}. Contrato de ${m.months} meses. Con IVA, ${m.money(m.total)}.` : `Al mes, más IVA. Contrato ${m.money(m.net)} neto, ${m.months} meses. Con IVA, ${m.money(m.monthlyVat)} al mes.`),
       data: [['Usuarios', fmtNumber(m.config.users)], ['Locales', fmtNumber(m.config.sites)]]
     }),
     section('Quiénes somos', m.about.map((x) => `<p class="d-p">${e(x)}</p>`).join(''), { number: 1 }),
