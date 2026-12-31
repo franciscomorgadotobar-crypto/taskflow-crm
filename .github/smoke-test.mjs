@@ -114,7 +114,23 @@ try {
       const out = {};
       showQuotes();
       const clients = [...view.querySelectorAll('.qz-client')];
-      out.byClient = clients.length === 2 && clients.some((c) => c.querySelectorAll('.qz-row').length === 3 && c.querySelectorAll('h3').length === 1);
+      const company = clients.find((c) => c.querySelectorAll('.qz-row').length === 3)?.querySelector('details.qz-company');
+      out.byClient = clients.length === 2 && Boolean(company) && clients.every((c) => c.querySelectorAll('.qz-company > summary').length === 1);
+      out.collapsed = clients.every((c) => !c.querySelector('details.qz-company')?.open && [...c.querySelectorAll('.qz-row')].every((r) => !r.getClientRects().length));
+      if (company) {
+        const companyKey = company.dataset.quoteCompany;
+        company.querySelector('summary').click();
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        out.expandCompany = company.open && [...company.querySelectorAll('.qz-row')].every((r) => r.getClientRects().length > 0);
+        showQuotes();
+        const same = [...view.querySelectorAll('details.qz-company')].find((d) => d.dataset.quoteCompany === companyKey);
+        out.keepExpanded = Boolean(same?.open);
+        same?.querySelector('summary').click();
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        out.collapseCompany = same?.open === false;
+      } else {
+        out.expandCompany = out.keepExpanded = out.collapseCompany = false;
+      }
       out.versions = view.textContent.includes('Versión 2') && view.textContent.includes('Reemplazada por la versión 2') && view.textContent.includes('Alternativa');
       out.onlyOts = !view.textContent.includes('P-202612-9010');
       showQuotes({ quoteFilters: { status: 'enviada', query: '' } }); out.filter = view.querySelectorAll('.qz-client').length === 1;
@@ -123,6 +139,12 @@ try {
       showQuotes({ quoteProduct: 'defender', quotesView: 'lists' }); out.basePrices = view.textContent.includes('UF 100,00') && !view.textContent.includes('8,33');
       // Documento: un solo idioma tributario, sin datos internos y con todo lo cotizado.
       const absorbed = quoteDocHtml(fx.absorbed), ots = quoteDocHtml({ ...fx.ots, notes: 'Nota visible\n[[TF_OPTIONALS:metadato]]' }), def = quoteDocHtml(fx.scenarios.defender);
+      const neoff = quoteDocHtml({ ...fx.ots, product: 'neoff', lines: [], productConfig: { neoff: { type: 'levantamiento' } } });
+      const sample = document.createElement('div');
+      sample.innerHTML = neoff;
+      document.body.append(sample);
+      out.neoffTheme = Boolean(sample.querySelector('.quote-doc.d-neoff')) && sample.querySelector('.d-marca img')?.getAttribute('src')?.endsWith('logo_blanco.png') && getComputedStyle(sample.querySelector('.d-tapa')).backgroundColor === 'rgb(28, 28, 58)' && !neoff.includes('logo_neoff.png');
+      sample.remove();
       out.absorbedVat = /IVA incluido/.test(absorbed) && absorbed.includes('238,00') && !/IVA 19%|Neto del contrato/.test(absorbed);
       out.ots = ['Propuesta económica', 'Resumen de valores', 'Precio de lista, IVA incluido', '35%', 'Meses 1 a 6', 'Complementos opcionales', 'Salida a producción', '09:00 a 18:00', 'Hasta 500 ítems de inventario'].filter((x) => !ots.includes(x)).join() === '';
       out.clean = !/TF_OPTIONALS|undefined|\bNaN\b|Borrador|[Ii]nversi[oó]n/.test(ots + def + absorbed);
