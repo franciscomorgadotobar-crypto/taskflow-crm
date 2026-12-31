@@ -44,7 +44,8 @@
 .qz-company > summary:focus-visible { outline-offset: -3px; }
 .qz-company-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 600; }
 .qz-company > summary > small { text-align: right; }
-.qz-company[open] > ul { padding: 4px 0 7px; }
+.qz-company:not([open]) > ul { display: none; }
+.qz-company[open] > ul { display: block; padding: 4px 0 7px; }
 .qz-company > ul > li + li { border-top: 1px solid var(--qz-line); }
 .qz-row { width: 100%; display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; align-items: center; text-align: left; border: 0; background: none; color: var(--text); padding: 8px 18px; min-height: 52px; font-size: 15px; cursor: pointer; }
 .qz-row:hover { background: var(--qz-soft); }

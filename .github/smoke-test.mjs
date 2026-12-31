@@ -116,12 +116,13 @@ try {
       const clients = [...view.querySelectorAll('.qz-client')];
       const company = clients.find((c) => c.querySelectorAll('.qz-row').length === 3)?.querySelector('details.qz-company');
       out.byClient = clients.length === 2 && Boolean(company) && clients.every((c) => c.querySelectorAll('.qz-company > summary').length === 1);
-      out.collapsed = clients.every((c) => !c.querySelector('details.qz-company')?.open && [...c.querySelectorAll('.qz-row')].every((r) => !r.getClientRects().length));
+      out.versions = view.textContent.includes('Versión 2') && view.textContent.includes('Reemplazada por la versión 2') && view.textContent.includes('Alternativa');
+      out.collapsed = clients.every((c) => !c.querySelector('details.qz-company')?.open && getComputedStyle(c.querySelector('.qz-company > ul')).display === 'none');
       if (company) {
         const companyKey = company.dataset.quoteCompany;
         company.querySelector('summary').click();
         await new Promise((resolve) => setTimeout(resolve, 30));
-        out.expandCompany = company.open && [...company.querySelectorAll('.qz-row')].every((r) => r.getClientRects().length > 0);
+        out.expandCompany = company.open && getComputedStyle(company.querySelector('ul')).display === 'block';
         showQuotes();
         const same = [...view.querySelectorAll('details.qz-company')].find((d) => d.dataset.quoteCompany === companyKey);
         out.keepExpanded = Boolean(same?.open);
@@ -131,7 +132,6 @@ try {
       } else {
         out.expandCompany = out.keepExpanded = out.collapseCompany = false;
       }
-      out.versions = view.textContent.includes('Versión 2') && view.textContent.includes('Reemplazada por la versión 2') && view.textContent.includes('Alternativa');
       out.onlyOts = !view.textContent.includes('P-202612-9010');
       showQuotes({ quoteFilters: { status: 'enviada', query: '' } }); out.filter = view.querySelectorAll('.qz-client').length === 1;
       showQuotes({ quoteFilters: { status: '', query: 'mantencion general' } }); out.search = view.querySelectorAll('.qz-client').length === 1;
