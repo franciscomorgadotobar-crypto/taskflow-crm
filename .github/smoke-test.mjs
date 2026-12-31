@@ -121,8 +121,9 @@ try {
       if (company) {
         const companyKey = company.dataset.quoteCompany;
         company.querySelector('summary').click();
-        await new Promise((resolve) => setTimeout(resolve, 30));
+        // Comprobar antes de que los refrescos asíncronos del CRM reemplacen el DOM.
         out.expandCompany = company.open && getComputedStyle(company.querySelector('ul')).display === 'block';
+        await new Promise((resolve) => setTimeout(resolve, 30));
         showQuotes();
         const same = [...view.querySelectorAll('details.qz-company')].find((d) => d.dataset.quoteCompany === companyKey);
         out.keepExpanded = Boolean(same?.open);
