@@ -1,4 +1,4 @@
-import { LIST_NOTICE, defenderDocModel, defenderGroupTable, hasListNotice, isDefenderDoc, monthlyRanges } from './quote-document.js';
+import { LIST_NOTICE, defenderDocModel, defenderGroupTable, hasListNotice, isDefenderDoc, monthlyRanges, neoffDocModel } from './quote-document.js';
 import { clientServiceName, clientServiceScope, clientServiceModule, catalogServiceName } from './quote-client-copy.js';
 import { readOptionalQuoteData } from './quote-optionals.js';
 import { QUOTE_IMPLEMENTATION_STEPS } from './quote-implementation.js';
@@ -169,6 +169,27 @@ export async function createQuoteWordBlob(rawDoc, lib) {
   put(line('Cliente', model.client.company), line('RUT cliente', model.client.rut));
   put(line('Contacto', [model.client.contact, model.client.email].filter(Boolean).join(' · ')));
   put(line('Vendedor', [model.owner, contact.email, contact.phone].filter(Boolean).join(' · ')), line('Fecha', model.quoteDate));
+  if (rawDoc.product === 'neoff') {
+    const m = neoffDocModel(rawDoc);
+    put(heading(m.title),p(m.scope));
+    if (m.demo) {
+      put(heading('Propuesta de evaluación'),p('Evaluación de factibilidad y, cuando corresponda, demostración con equipamiento de referencia. Configuración definitiva por definir.'));
+    } else {
+      for (const g of m.groups) {
+        put(heading(g.name),table(['Producto o servicio','Cantidad','Valor unitario neto','Total neto'],g.lines.map(x=>[
+          {name:clientServiceName(x),description:clientServiceScope(x)}, Number(x.quantity)||0,
+          Number(x.unitPrice)>0 ? m.money(x.unitPrice) : 'Por definir',Number(x.unitPrice)>0 ? m.money(x.total) + (x.periodicity==='mensual'?' / mes':'') : 'Por definir'
+        ]),[5000,1000,2000,2000]));
+      }
+    }
+    put(heading('Valorización'),p(m.pending ? 'Precio por definir. No implica gratuidad.' : m.demo ? 'Total con IVA: '+m.amount : m.termPending ? 'Plazo contractual por definir.' : 'Valor total del contrato con IVA: '+m.amount));
+    if (!m.pending && !m.demo) {
+      if (m.lines.some(x=>x.periodicity==='mensual')) put(p('Licencia mensual con IVA: '+m.money(m.t.monthly?.total)));
+      if (m.lines.some(x=>x.periodicity==='unico')) put(p('Pago único con IVA: '+m.money(m.t.setup?.total)));
+    }
+    put(heading('Consideraciones'),...m.conditions.map(x=>p(x)),...m.notes.split(/\n+/).filter(Boolean).map(x=>p(x)));
+    return finish(children);
+  }
   put(line('Vigencia hasta', model.validUntil), line('Contrato considerado', model.contractMonths + ' meses'));
 
   if (model.defender) return finish(defenderBody());
@@ -280,7 +301,7 @@ export async function createQuoteWordBlob(rawDoc, lib) {
         margin: { top: 870, bottom: 900, left: 850, right: 850 }
       } },
       headers: { default: new Header({ children: [p(issuerName + '  |  Propuesta comercial', { alignment: AlignmentType.RIGHT })] }) },
-      footers: { default: new Footer({ children: [p(model.number + '  |  TaskFlow', { alignment: AlignmentType.CENTER })] }) },
+      footers: { default: new Footer({ children: [p(model.number + '  |  ' + (rawDoc.product === 'neoff' ? 'NEOFF' : 'TaskFlow'), { alignment: AlignmentType.CENTER })] }) },
       children: content
     }]
   });

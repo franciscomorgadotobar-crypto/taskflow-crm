@@ -3,7 +3,7 @@ import { fmtAmount, fmtCurrency, fmtDate, fmtNumber, nowISO, toast } from './uti
 import { clientServiceName, clientServiceScope } from './quote-client-copy.js';
 import { optionalItemSnapshot, readOptionalQuoteData } from './quote-optionals.js';
 import { quoteDiscountPercent } from './quote-commercial-pricing.js';
-import { defenderListPrice, isDefenderCode, productOfList } from './quote-products.js';
+import { defenderListPrice, isDefenderCode, productOfList, neoffPricePending, neoffTermsPending, neoffType } from './quote-products.js';
 
 /**
  * Cotizador. Vive separado de store.js por prolijidad: `state` en memoria y
@@ -519,6 +519,8 @@ export async function saveQuote(draft) {
 }
 
 export async function registerQuoteAcceptance(id, date, method, notes = '') {
+  const quote=getQuote(id);
+  if (productOfQuote(quote) === 'neoff' && (neoffPricePending(quote) || neoffTermsPending(quote))) { toast('Completa los precios NEOFF antes de registrar la aceptación.', 'error'); return null; }
   const {data,error}=await supabase.rpc('register_quote_acceptance',{p_quote_id:id,p_date:date,p_method:method,p_notes:notes});
   if (error || !data?.id) { reportError('No se pudo registrar la aceptación',error || new Error('Sin confirmación del servidor')); return null; }
   await hydrate();
@@ -528,6 +530,7 @@ export async function registerQuoteAcceptance(id, date, method, notes = '') {
 export async function setQuoteStatus(id, status) {
   const q = getQuote(id);
   if (!q) return null;
+  if (status === 'enviada' && productOfQuote(q)==='neoff' && (neoffPricePending(q) || neoffTermsPending(q))) { toast('La valorización NEOFF está pendiente.', 'error'); return null; }
   const before = structuredClone(q);
   const patch = { status, ...(status === 'enviada' ? { sent_at: nowISO() } : {}) };
   q.status = status;
@@ -669,6 +672,16 @@ function buildDefenderEmail(quote, lead) {
 
 /** Plantilla editable con datos de la cotización; no simula descuentos ni vigencias. */
 export function buildQuoteEmail(quote, lead) {
+  if (productOfQuote(quote) === 'neoff') {
+    const demo = neoffType(quote) === 'levantamiento';
+    const pending = neoffPricePending(quote) || neoffTermsPending(quote);
+    const company = lead?.company || quote.client?.company || 'su institución';
+    const type = demo ? 'levantamiento y demostración' : 'servicio';
+    return { subject: 'NEOFF · Propuesta de ' + type + ' — ' + company,
+      body: ['Estimados:', '', 'Compartimos la propuesta de ' + type + ' NEOFF para ' + company + '.', quote.productConfig?.neoff?.scopeText || '',
+        pending ? 'La valorización y las condiciones aplicables se definirán una vez confirmados los antecedentes.' : 'Adjuntamos la propuesta con el alcance y los valores correspondientes.',
+        '', 'Quedamos atentos a sus comentarios.', 'Saludos cordiales.'].filter(Boolean).join('\n') };
+  }
   if ((quote.items || []).some((x) => isDefenderCode(x.code))) return buildDefenderEmail(quote, lead);
   const contact = quoteFirstName(quote.client?.contact || lead?.contact);
   const company = lead?.company || quote.client?.company || 'tu empresa';

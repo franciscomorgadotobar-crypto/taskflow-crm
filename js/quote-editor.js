@@ -11,11 +11,11 @@ import {
 } from './quotes.js';
 import {
   DEFENDER_GROUPS, OTS_BASE_OF, INVENTORY_PLANS, PRODUCTS, PRODUCT_IDS, defenderBasePrice, defenderConfigOf, defenderLineBase,
-  defenderQuantity, defenderTotals, isDefenderCode, newDefenderConfig, productOfList, resizeDefender, setSimpleDiscount, isSimpleDiscount, sortOtsCodes
+  defenderQuantity, defenderTotals, isDefenderCode, newDefenderConfig, productOfList, resizeDefender, setSimpleDiscount, isSimpleDiscount, sortOtsCodes, neoffType
 } from './quote-products.js';
 import {
   askQuote, defenderCells, defenderDetailHtml, defenderScopeHtml, lineByCode, quoteCatalogServiceInfoHtml,
-  quoteDiscountFieldsHtml, quoteNeedsHtml, quoteOptionalsHtml, quoteOtherDiscountsHtml, quoteSummaryHtml, sellerContact, defenderInCurrency, softwareTiers
+  quoteDiscountFieldsHtml, quoteNeedsHtml, neoffScopeHtml, quoteOptionalsHtml, quoteOtherDiscountsHtml, quoteSummaryHtml, sellerContact, defenderInCurrency, softwareTiers
 } from './quote-ui.js';
 import { fitQuoteDoc, paginateQuoteDoc, quoteDocHtml, quoteNotes } from './quote-document.js';
 import { writeOptionalQuoteData } from './quote-optionals.js';
@@ -126,6 +126,7 @@ function draftFrom({ mode, source, leadId, product, lists }) {
       .map((d) => ({ scope: d.scope, itemRef: d.scope === 'line' ? refs.get(d.quoteItemId) : '', kind: d.kind, value: d.value, months: d.months })),
     dropKept: false, calc: null, calcError: '', touched: false
   };
+  if (product === 'neoff') draft.productConfig.neoff = { type: source ? 'servicio' : 'levantamiento', billing: 'mensual', contractTermPending: !source, scopeText: '', ...(draft.productConfig.neoff || {}) };
   if (defender) draft.def = source ? defenderConfigOf(source) : newDefenderConfig();
   // Precios guardados por línea, para mostrarlos y volver a ellos al ajustar cantidades.
   draft.kept = new Map((source?.items || []).map((it) => [it.priceListItemId, {
@@ -244,7 +245,7 @@ function drawProduct() {
   const focused = document.activeElement;
   const back = focused?.closest?.('#quoteNeedRoot, #quoteDetailRoot') && focused.matches('[data-action="quote-step"],[data-action="quote-plan"],[data-action="quote-config"],[data-step-kind]')
     ? focused.dataset.stepKind ? `[data-step-kind="${focused.dataset.stepKind}"][data-code="${focused.dataset.code}"]` : `[data-action="${focused.dataset.action}"][data-id="${focused.dataset.id}"]${focused.dataset.step ? `[data-step="${focused.dataset.step}"]` : ''}${focused.dataset.value ? `[data-value="${focused.dataset.value}"]` : ''}` : '';
-  $('quoteNeedRoot').innerHTML = isDefender() ? defenderScopeHtml(b) : quoteNeedsHtml(b);
+  $('quoteNeedRoot').innerHTML = isDefender() ? defenderScopeHtml(b) : b.product === 'neoff' ? neoffScopeHtml(b) : quoteNeedsHtml(b);
   $('quoteDetailRoot').innerHTML = isDefender() ? defenderDetailHtml(b) : quoteDiscountFieldsHtml(b);
   $('quoteDetailRoot').classList.toggle('qz-detail', isDefender());
   drawExtras();
@@ -302,9 +303,11 @@ function showError() {
 }
 function showConditions() {
   const text = (list, id) => list.find((x) => x.id === id)?.label || '';
-  const hidden = b.def?.payment === 'hide';
+  const demo = b.product === 'neoff' && neoffType(b) === 'levantamiento';
+  $('quoteTermField').hidden = demo;
+  const hidden = demo || b.def?.payment === 'hide';
   for (const id of ['quotePaymentMethod', 'quotePaymentTerms']) $(id).closest('label').hidden = hidden;
-  $('quoteConditionsSummary').textContent = [`${b.contractMonths} meses`, ...(hidden ? ['sin forma de pago'] : [text(PAYMENT_METHODS, b.paymentMethod), text(PAYMENT_TERMS, b.paymentTerms)]),
+  $('quoteConditionsSummary').textContent = [`${demo || (b.product === 'neoff' && b.productConfig.neoff?.contractTermPending) ? 'Plazo por definir' : b.contractMonths + ' meses'}`, ...(hidden ? ['sin forma de pago'] : [text(PAYMENT_METHODS, b.paymentMethod), text(PAYMENT_TERMS, b.paymentTerms)]),
     b.validUntil && `vence el ${fmtDate(b.validUntil)}`, needs().uf && b.ufValue && `UF $${formatQuoteRate(b.ufValue)}`].filter(Boolean).join(' · ');
   document.querySelectorAll('[data-action="quote-months"]').forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.id) === Number(b.contractMonths))));
 }
@@ -432,6 +435,21 @@ export const quoteEditorActions = {
   },
   'quote-config': (field, btn) => {
     if (field === 'currency') { $('quoteCurrency').value = btn.dataset.value; return void setCurrency(btn.dataset.value); }
+    if (b.product === 'neoff' && (field === 'neoffType' || field === 'neoffBilling')) {
+      const n = b.productConfig.neoff;
+      if (field === 'neoffType') {
+        n.type = btn.dataset.value;
+        if (n.type === 'levantamiento') {
+          b.items = b.items.filter(it => !/^NEOFF_SW_|^NEOFF_SETUP_/.test(listItem(it)?.code || ''));
+          n.contractTermPending = true;
+        }
+      } else {
+        n.billing = btn.dataset.value;
+        b.items = b.items.filter(it => !/^NEOFF_SW_TANK_(MONTHLY|PREPAID)$/.test(listItem(it)?.code || '') ||
+          listItem(it)?.periodicity === (n.billing === 'unico' ? 'unico' : 'mensual'));
+      }
+      dropOrphanDiscounts(); showConditions(); return changed({redraw:true});
+    }
     b.def[field] = field === 'install' ? btn.dataset.value === '1' : btn.dataset.value; showConditions(); changed({ redraw: true });
   },
   'quote-months': (n) => { $('quoteContractMonths').value = n; setMonths(Number(n)); },
@@ -461,6 +479,7 @@ function setMonths(n) {
   b.discounts.forEach((d) => { if (d.scope === 'monthly_total' && d.kind === 'percent' && d.months >= b.contractMonths) d.months = null; });
   b.discounts.forEach((d) => { if (d.months > months) d.months = months; });
   b.contractMonths = months;
+  if (b.product === 'neoff') b.productConfig.neoff.contractTermPending = false;
   showConditions();
   changed({ redraw: isDefender() });
 }
@@ -517,6 +536,7 @@ export function handleQuoteInput(ev) {
       b.sellerName = el.value.trim();
       if (commit) $('quoteSellerEmail').value = sellerContact(b.sellerName, state.team).email;
       return;
+    case 'quoteNeoffScope': b.productConfig.neoff.scopeText = el.value; return;
     case 'quoteNotes': b.notes = el.value.trim(); return;
     case 'quoteUfValue':
     case 'quoteUsdValue': {
@@ -622,6 +642,7 @@ function payload() {
   const priced = buildQuoteOptionalItems(b);
   const sellerEmail = value('quoteSellerEmail');
   const config = { ...b.productConfig };
+  if (b.product === 'neoff') config.pricingPending = b.items.some(it => Number(!b.dropKept && b.kept.has(it.priceListItemId) ? b.kept.get(it.priceListItemId).price : listItem(it)?.price || 0) <= 0);
   if (sellerEmail) config.sellerEmail = sellerEmail; else delete config.sellerEmail;
   if (b.def) {
     const { users, sites, billing, payment, deployment, install, hours, delivery, conditions } = b.def;

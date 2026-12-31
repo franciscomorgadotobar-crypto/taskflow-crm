@@ -12,7 +12,7 @@ import {
 } from './quotes.js';
 import {
   DEFENDER_GROUPS, INVENTORY_PLANS, OTS_BASE_OF, OTS_GUIDED, PRODUCTS, PRODUCT_IDS, defenderBasePrice, defenderGroupOf, defenderQuantity,
-  isDefenderCode, isDefenderSoftware, isSimpleDiscount, productOfList, quoteAmount, simpleDiscount
+  isDefenderCode, isDefenderSoftware, isSimpleDiscount, productOfList, quoteAmount, simpleDiscount, neoffType, neoffTypeLabel, neoffPricePending, neoffGroup, neoffTermsPending
 } from './quote-products.js';
 import { escapeHtml as e, fmtAmount, fmtCurrency, fmtDate, fmtDateTime, fmtNumber, todayISO } from './utils.js';
 
@@ -49,7 +49,7 @@ function quoteRow(q, { product = false } = {}) {
   const m = amountOf(q);
   const versions = versionsOf(q.rootId);
   const next = versions.find((v) => v.version > q.version && !versions.some((x) => x.version > q.version && x.version < v.version));
-  const name = q.alternativeOfRootId ? `Alternativa${versions.length > 1 ? ` · versión ${q.version}` : ''}` : `Versión ${q.version}`;
+  const name = productOfQuote(q) === 'neoff' ? neoffTypeLabel(q) + (q.productConfig?.neoff?.billing === 'mensual' && neoffType(q) === 'servicio' ? ' · mensual' : q.productConfig?.neoff?.billing === 'unico' && neoffType(q) === 'servicio' ? ' · pago único' : '') : q.alternativeOfRootId ? `Alternativa${versions.length > 1 ? ` · versión ${q.version}` : ''}` : `Versión ${q.version}`;
   return `<li><button type="button" class="qz-row${q.isCurrent ? '' : ' is-old'}" data-action="view-quote" data-id="${e(q.id)}" data-quote-id="${e(q.id)}">
     <span class="qz-r-name"><b>${e(name)}</b><small>${e(q.number || 'Sin número')}${product ? ` · ${e(PRODUCTS[productOfQuote(q)].name)}` : ''}</small></span>
     <span class="qz-r-amount"><b>${e(m.main)}</b><small>${e(m.unit)}</small></span>
@@ -137,7 +137,7 @@ function priceListHtml(ui, product, lists) {
     return `<li class="${it.active ? '' : 'is-off'}"><span>${e(it.name)}${it.active ? '' : ' <small>Inactivo</small>'}</span>
       ${editing ? `<span class="qz-price-edit"><input inputmode="decimal" data-price-item="${e(it.id)}" data-price-was="${price}" aria-label="Precio de ${e(it.name)}" value="${e(String(price).replace('.', ','))}">
           ${btn('edit-price-item', 'Detalle', { id: it.id, cls: 'small-btn' })}</span>`
-        : `<b>${e(fmtCurrency(price, list.currency))} <small>${priceUnit(it)}</small></b>`}</li>`;
+        : `<b>${e(product === 'neoff' && !price ? 'Por definir' : fmtCurrency(price, list.currency))} <small>${priceUnit(it)}</small></b>`}</li>`;
   };
   return `<div class="qz-prices">
     ${lists.length > 1 ? `<div class="qz-chips" role="group" aria-label="Lista de precios">${lists.map((l) => `<button type="button" data-action="view-price-list" data-id="${e(l.id)}" aria-pressed="${l.id === list.id}">${e(l.name)}${l.status === 'archivada' ? ' · archivada' : ''}</button>`).join('')}</div>` : ''}
@@ -170,6 +170,7 @@ export function quoteViewHtml(q, documentHtml) {
   const last = Math.max(...versions.map((v) => v.version));
   const others = quoteGroupsOf().find((g) => g.key === quoteFamilyKey(q))?.options.filter((x) => x.rootId !== q.rootId) || [];
   const defender = product === 'defender';
+  const pending = product === 'neoff' && (neoffPricePending(q) || neoffTermsPending(q));
   const more = [
     ...(mine && q.isCurrent ? [
       ['quote-new-version', `Crear versión ${last + 1}`, `Reemplaza a la versión ${q.version}`],
@@ -180,7 +181,7 @@ export function quoteViewHtml(q, documentHtml) {
     ...(mine && versions.length > 1 ? [['delete-quote', 'Eliminar esta versión', '', 'is-danger']] : []),
     ...(mine ? [['delete-quote-all', versions.length > 1 ? `Eliminar la cotización y sus ${versions.length} versiones` : 'Eliminar cotización', '', 'is-danger']] : [])
   ];
-  const next = !mine || !q.isCurrent ? '' : q.status === 'borrador' ? btn('quote-mark-sent', 'Marcar como enviada', { id: q.id })
+  const next = !mine || !q.isCurrent || pending ? '' : q.status === 'borrador' ? btn('quote-mark-sent', 'Marcar como enviada', { id: q.id })
     : q.status !== 'aceptada' || !q.acceptedDate ? btn('accept-quote', 'Registrar aceptación', { id: q.id }) : '';
   const months = Number(q.contractMonths) || 0;
   const pesos = defender && q.ufValue && q.currency === 'CLP' ? `Con la UF del ${fmtDate(q.ufDate)}` : defender && q.ufValue ? `${fmtCurrency(Math.round(Number(q.totals?.monthly?.net || q.subtotalNeto) * q.ufValue), 'CLP')}${Number(q.totals?.monthly?.net) ? ' al mes' : ''}, con la UF del ${fmtDate(q.ufDate)}` : '';
@@ -196,10 +197,11 @@ export function quoteViewHtml(q, documentHtml) {
     ['Actualizada', e(fmtDateTime(q.updatedAt))]
   ].filter((x) => x[1]);
   return `<div class="qz-actions qz-view-actions">
-      ${q.isCurrent ? `${mine ? btn('edit-quote', 'Editar', { id: q.id, cls: 'primary-btn' }) : ''}${isReadOnly() ? '' : btn('send-quote', 'Preparar correo', { id: q.id })}`
+      ${q.isCurrent ? `${mine ? btn('edit-quote', 'Editar', { id: q.id, cls: 'primary-btn' }) : ''}${isReadOnly() || pending ? '' : btn('send-quote', 'Preparar correo', { id: q.id })}`
         : btn('view-quote', 'Ver la versión vigente', { id: current.id, cls: 'primary-btn' })}
       ${menu('Descargar', [['quote-pdf', 'PDF'], ['quote-word', 'Word'], ...(defender ? [['quote-excel', 'Excel', 'Con sus parámetros y fórmulas']] : [])], q.id)}
       ${menu('Más', more, q.id)}</div>
+    ${pending ? '<p class="qz-note">Propuesta preliminar. Completa la valorización y el plazo aplicable antes de marcarla como enviada.</p>' : ''}
     ${q.isCurrent ? '' : `<p class="qz-note">Estás viendo la versión ${q.version}. Es historial y no se edita. La vigente es la ${current.version}.</p>`}
     <div class="qz-two"><aside class="qz-side">
         <div class="qz-amount"><b>${e(m.main)}</b><span>${e(m.unit)}</span><span>${e(m.contract)}</span>${m.extra ? `<span>${e(m.extra)}</span>` : ''}${pesos ? `<span>${e(pesos)}</span>` : ''}</div>${next}
@@ -219,6 +221,24 @@ export const lineByCode = (b, code) => b.items.find((it) => quoteState.priceList
 const listItem = (it) => quoteState.priceListItems.find((x) => x.id === it.priceListItemId);
 
 /** Paso 2 de OTS y Neoff: qué necesita el cliente, en palabras del cliente. */
+export function neoffScopeHtml(b) {
+  const type = neoffType(b);
+  const cfg = b.productConfig.neoff || {};
+  const catalog = itemsOfPriceList(b.priceListId).filter((x) => x.active || lineByCode(b, x.code));
+  const visible = catalog.filter((x) => type === 'servicio' || !/^NEOFF_SW_|^NEOFF_SETUP_/.test(x.code) || lineByCode(b, x.code));
+  const groups = [...new Set(visible.map(neoffGroup))];
+  const cur = getPriceList(b.priceListId)?.currency || 'CLP';
+  const qty = (x) => Number(lineByCode(b, x.code)?.quantity || 0);
+  const price = (x) => Number(x.price) > 0 ? fmtCurrency(x.price, cur) + (x.periodicity === 'mensual' ? ' / mes' : '') : 'Precio por definir';
+  return `<h3><i>2</i>Tipo de cotización y alcance</h3>
+    ${segment('neoffType', 'Tipo', type, [['levantamiento','Levantamiento / demo'],['servicio','Servicio']])}
+    <label>Alcance de la propuesta<textarea id="quoteNeoffScope" rows="3" placeholder="Qué se necesita evaluar o monitorear">${e(cfg.scopeText || '')}</textarea></label>
+    <p class="qz-hint">${type === 'levantamiento' ? 'Documento breve, sin especificaciones definitivas de hardware. Selecciona el levantamiento y, si corresponde, equipos de prueba.' : 'Selecciona productos, cantidades, implementación y licencia según el alcance confirmado. Usa el medidor completo o sus componentes por separado para evitar duplicarlos.'}</p>
+    ${type === 'servicio' ? segment('neoffBilling','Modalidad de la licencia', cfg.billing || 'mensual', [['mensual','Mensual'],['unico','Pago único']]) : ''}
+    ${groups.map(g => `<h4>${e(g)}</h4>${visible.filter(x=>neoffGroup(x)===g && (type !== 'servicio' || !/^NEOFF_SW_TANK_(MONTHLY|PREPAID)$/.test(x.code) || (cfg.billing === 'unico' ? x.periodicity === 'unico' : x.periodicity === 'mensual') || qty(x)>0)).map(x=>`<div class="qz-need"><span><b>${e(x.name)}</b><small>${e(price(x))}</small></span>${stepper('service',x.code,x.name,qty(x))}</div>`).join('')}`).join('')}
+    ${keptNote(b)}`;
+}
+
 export function quoteNeedsHtml(b) {
   const list = getPriceList(b.priceListId);
   const cur = list?.currency || 'UF';
@@ -325,10 +345,11 @@ export function defenderCells(b, totals, bases) {
 
 /** Resumen lateral con el cálculo del servidor. */
 export function quoteSummaryHtml(b, product, defTotals = null) {
+  if (product === 'neoff' && b.calc && neoffPricePending({items:b.calc.items,productConfig:b.productConfig})) return '<h3>Resumen</h3><p class="qz-note">Uno o más conceptos aún no tienen precio de venta.</p><div class="qz-amount"><b>Por definir</b><span>Borrador preliminar</span></div>';
   const calc = b.calc;
   if (!calc) return `<h3>Resumen</h3><p class="qz-none">${b.calcError ? '' : b.items.length ? 'Calculando…' : 'Aún no hay servicios.'}</p>`;
   const money = quoteMoney(b);
-  const m = quoteAmount({ totals: calc, contractMonths: b.contractMonths, total: calc.contract?.total, subtotalNeto: calc.contract?.net }, product, money);
+  const m = quoteAmount({ totals: calc, productConfig:b.productConfig, items:calc.items, contractMonths: b.contractMonths, total: calc.contract?.total, subtotalNeto: calc.contract?.net }, product, money);
   const single = b.def?.billing === 'unico';
   const rows = defTotals
     ? defTotals.groups.filter((g) => g.lines.length).map((g, i) => [`${'ABCD'[i]}. ${g.name}`, b.currency === 'CLP' ? fmtCurrency(single ? g.total : g.monthly, 'CLP') : uf2(single ? g.total : g.monthly)])
@@ -382,7 +403,7 @@ const EDITOR = `<form id="quoteForm" class="modal-card wide" novalidate>
     <section class="qz-card" id="quoteDetailRoot"></section>
     <section class="qz-card"><details id="quoteConditions"><summary><h3><i>4</i>Condiciones</h3><span id="quoteConditionsSummary"></span></summary>
       <div class="qz-grid">
-        <div><label>Plazo del contrato, meses<input id="quoteContractMonths" type="number" min="1" max="120" step="1"></label>
+        <div id="quoteTermField"><label>Plazo del contrato, meses<input id="quoteContractMonths" type="number" min="1" max="120" step="1"></label>
           <div class="qz-quick">${[12, 24, 36].map((n) => `<button type="button" data-action="quote-months" data-id="${n}">${n} meses</button>`).join('')}</div></div>
         <label id="quotePriceListField">Lista de precios<select id="quotePriceList"></select></label>
         <label>Forma de pago<select id="quotePaymentMethod">${PAYMENT_METHODS.map((x) => `<option value="${x.id}">${e(x.label)}</option>`).join('')}</select></label>
